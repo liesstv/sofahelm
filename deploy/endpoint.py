@@ -853,7 +853,7 @@ def return_to_app():
     if not suspended or not player:return False
     suspended=False
     frame.active=False
-    window.minimize()
+    window.set_visible(False)
     if paused_media:
         try:
             recent.timeline(current_app,current_origin,"ResumePlayback",paused_media)
