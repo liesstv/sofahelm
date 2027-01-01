@@ -54,7 +54,7 @@ async function api(action, fields = {}) {
 }
 function problem(err) {
   notice({'409':'This field changed or the code expired. Request a new code.',
-          '403':'Code invalid or expired.', '401':'Sign in with the temporary login.'}[err.message]
+          '429':'TV busy. Try again.', '503':'TV unavailable. Check its state before retrying.', '403':'Code invalid or expired.', '401':'Sign in with the temporary login.'}[err.message]
           || 'Connection lost. Check the simulator.');
 }
 async function refresh() {
@@ -62,6 +62,10 @@ async function refresh() {
   const rooms = await api('rooms');
   if (seq !== refreshID) return;
   const next = rooms[room];
+  if (next?.generation !== (lease?.generation ?? state?.generation) || !next?.online) {
+    hideCode();
+    if (lease) {resetEdit();notice('TV disconnected. Scan again.');}
+  }
   if (next?.revision !== state?.revision) hideCode();
   state = next;
   if (lease && state?.revision !== lease.revision) {
@@ -74,6 +78,16 @@ async function refresh() {
   el('display').textContent = '';
   el('show').hidden = true;
   if (!state) return;
+  for (const id of ['home','photos','search','left','right','select']) el(id).disabled = !state.online;
+  if (!state.online) {
+    el('app').textContent = 'Offline';
+    el('intro').hidden = true;
+    el('app').hidden = false;
+    el('eyebrow').hidden = false;
+    el('eyebrow').textContent = 'Waiting for TV';
+    return;
+  }
+  el('eyebrow').textContent = 'SIMULATED DISPLAY';
   el('app').textContent = state.app[0].toUpperCase()+state.app.slice(1);
   el('app').parentElement.dataset.app = state.app;
   el('openTV').hidden = isTV;
@@ -97,8 +111,11 @@ async function refresh() {
     }
   }
 }
+let startID=0;
 async function start() {
+  const seq=++startID;
   await api('rooms');
+  if (seq!==startID) return;
   el('sign').hidden = true;
   el('logout').hidden = false;
   notice('');
@@ -106,7 +123,9 @@ async function start() {
     const key = challenge;
     challenge = '';
     try {
-      lease = await api('scan',{key});
+      const grant = await api('scan',{key});
+      if (seq!==startID) return;
+      lease = grant;
       room = el('room').value = lease.room;
       el('target').textContent = el('room').selectedOptions[0].text + ' · Search';
       el('entry').hidden = false;
@@ -114,7 +133,10 @@ async function start() {
       editTimer = setTimeout(() => {
         resetEdit();notice('Editor expired. Scan a new code.');refresh().catch(problem);
       },120000);
-    } catch (err) { problem(err); }
+    } catch (err) {
+      if (seq!==startID) return;
+      problem(err);
+    }
   }
   events?.close();
   events = new EventSource('/events');

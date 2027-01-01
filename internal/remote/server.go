@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/json"
+	"github.com/liesstv/sofahelm/internal/control"
 	"github.com/liesstv/sofahelm/internal/lab"
 	"github.com/skip2/go-qrcode"
 	"net/http"
@@ -107,7 +108,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "rooms":
 		states := map[string]any{}
 		for room := range s.displays {
-			states[room] = s.lab.State(room)
+			states[room] = struct {
+				control.State
+				Online bool `json:"online"`
+			}{s.lab.State(room), s.lab.Online(room)}
 		}
 		out(states)
 		return
@@ -117,7 +121,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		delete(s.Codes, name)
-		s.lab.Connect(name)
+		s.mu.Unlock()
+		err := s.lab.Connect(name)
+		s.mu.Lock()
+		if err != nil {
+			s.Codes[name] = in.Key
+			w.WriteHeader(503)
+			return
+		}
 		s.displays[name] = id
 		s.notify()
 		out(true)
@@ -128,10 +139,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(409)
 			return
 		}
-		out(map[string]any{"room": room, "key": k, "revision": s.lab.State(room).Revision})
+		out(map[string]any{"room": room, "key": k, "revision": s.lab.State(room).Revision, "generation": s.lab.State(room).Generation})
 		return
 	case "send":
-		if s.lab.SubmitFor("viewer", id, in.Key, in.Text) != "applied" {
+		s.mu.Unlock()
+		status := s.lab.SubmitFor("viewer", id, in.Key, in.Text)
+		s.mu.Lock()
+		if status != "applied" {
 			w.WriteHeader(409)
 			return
 		}
@@ -182,7 +196,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		c := s.lab.Command(name, in.Action, "")
 		c.Expires = in.Expires
-		if s.lab.Send("viewer", c) != "applied" {
+		c.Generation = in.Generation
+		c.Revision = state.Revision
+		s.mu.Unlock()
+		status := s.lab.Send("viewer", c)
+		s.mu.Lock()
+		if status == "busy" {
+			w.WriteHeader(429)
+			return
+		}
+		if status == "unknown" || status == "offline" {
+			w.WriteHeader(503)
+			return
+		}
+		if status != "applied" {
 			w.WriteHeader(409)
 			return
 		}
@@ -219,6 +246,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	for {
 		s.mu.Lock()
 		ch := s.changed
+		link := s.lab.Changes()
 		valid := s.clock().Before(s.sessions[id])
 		s.mu.Unlock()
 		if !valid {
@@ -231,6 +259,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-timer.C:
 			return
+		case <-link:
 		case <-ch:
 		case <-r.Context().Done():
 			return

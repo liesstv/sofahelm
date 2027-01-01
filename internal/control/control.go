@@ -71,11 +71,18 @@ type TV struct {
 func NewTV(room, device string) *TV {
 	return &TV{state: State{Room: room, Device: device, App: "home"}, seen: make(map[string]time.Time)}
 }
-func (t *TV) Reconnect() State {
+func (t *TV) Snapshot() State {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.state.Generation++
+
 	return t.state
+}
+func (t *TV) Bind(generation uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.state.Generation = generation
+	// Never restore text from a previous edit session.
+	t.text = ""
 }
 func (t *TV) VisibleText() string { t.mu.Lock(); defer t.mu.Unlock(); return t.text }
 func (t *TV) Apply(c Command) Result {

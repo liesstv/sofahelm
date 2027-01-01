@@ -8,12 +8,13 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"github.com/liesstv/sofahelm/internal/agent"
 	"github.com/liesstv/sofahelm/internal/session"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"strings"
+	"os"
 	"sync"
 	"time"
 
@@ -24,128 +25,62 @@ import (
 )
 
 type room struct {
-	handoff session.Book
-	mu      sync.Mutex
-	tv      *control.TV
-	secret  string
-	state   control.State
-	conn    *websocket.Conn
-	agent   *websocket.Conn
+	dispatch     sync.Mutex
+	handoff      session.Book
+	mu           sync.Mutex
+	tv           *control.TV
+	secret       string
+	state        control.State
+	conn         *websocket.Conn
+	device, text string
+	responses    chan agent.Reply
+	stop         context.CancelFunc
+	done         chan struct{}
+	process      *os.Process
 }
 type Lab struct {
-	ctx            context.Context
-	rooms          map[string]*room
-	backend, proxy *httptest.Server
-	logMu          sync.Mutex
-	log            bytes.Buffer
+	interval, timeout time.Duration
+	executable        string
+	args              []string
+	eventsMu          sync.Mutex
+	change            chan struct{}
+	cancel            context.CancelFunc
+	ctx               context.Context
+	rooms             map[string]*room
+	backend, proxy    *httptest.Server
+	logMu             sync.Mutex
+	log               bytes.Buffer
 }
 
 func Start(ctx context.Context) *Lab {
 	l := StartUnpaired(ctx)
 	for name := range l.rooms {
-		l.Connect(name)
+		if err := l.Connect(name); err != nil {
+			panic(err)
+		}
 	}
 	return l
 }
 func StartUnpaired(ctx context.Context) *Lab {
-	l := &Lab{ctx: ctx, rooms: map[string]*room{}}
+	ctx, cancel := context.WithCancel(ctx)
+	l := &Lab{ctx: ctx, cancel: cancel, interval: 25 * time.Second, timeout: 10 * time.Second, change: make(chan struct{}), rooms: map[string]*room{}}
 	var config []struct{ Room, Device string }
 	if err := json.Unmarshal(fixtures.Rooms, &config); err != nil {
 		panic(err)
 	}
 	for _, c := range config {
-		l.rooms[c.Room] = &room{tv: control.NewTV(c.Room, c.Device), secret: rand.Text()}
+		l.rooms[c.Room] = &room{device: c.Device, tv: control.NewTV(c.Room, c.Device), secret: rand.Text()}
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws/v1/agent/{room}", l.accept)
 	l.backend = httptest.NewServer(mux)
 	upstream, _ := url.Parse(l.backend.URL)
-	l.proxy = httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(upstream))
+	l.proxy = testProxy(httputil.NewSingleHostReverseProxy(upstream))
 
 	return l
 }
-func (l *Lab) accept(w http.ResponseWriter, r *http.Request) {
-	slot := l.rooms[r.PathValue("room")]
-	if slot == nil || r.Header.Get("Authorization") != "Bearer "+slot.secret || r.Header.Get("Origin") != "" {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
-	conn, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	var snapshot control.State
-	if wsjson.Read(ctx, conn, &snapshot) != nil {
-		conn.CloseNow()
-		return
-	}
-	slot.mu.Lock()
-	defer slot.mu.Unlock()
-	if slot.conn != nil || snapshot.Generation <= slot.state.Generation || snapshot.Room != r.PathValue("room") || snapshot.Device != slot.state.Device {
-		conn.CloseNow()
-		return
-	}
-	slot.conn = conn
-	slot.state = snapshot
-	if wsjson.Write(ctx, conn, "ready") != nil {
-		slot.conn = nil
-		conn.CloseNow()
-	}
-}
-func (l *Lab) Connect(name string) {
-	slot := l.rooms[name]
-	slot.mu.Lock()
-	if slot.agent != nil {
-		slot.mu.Unlock()
-		panic("already connected")
-	}
-	snapshot := slot.tv.Reconnect()
-	slot.state.Device = snapshot.Device
-	slot.mu.Unlock()
-	ctx, cancel := context.WithTimeout(l.ctx, 4*time.Second)
-	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(l.proxy.URL, "https")+"/ws/v1/agent/"+name, &websocket.DialOptions{
-		HTTPClient: l.proxy.Client(), HTTPHeader: http.Header{"Authorization": {"Bearer " + slot.secret}}})
-	if err != nil {
-		panic(err)
-	}
-	var ready string
-	if wsjson.Write(ctx, conn, snapshot) != nil || wsjson.Read(ctx, conn, &ready) != nil || ready != "ready" {
-		panic("agent handshake failed")
-	}
-	slot.mu.Lock()
-	slot.agent = conn
-	slot.mu.Unlock()
-	go func() {
-		defer conn.CloseNow()
-		for {
-			var c control.Command
-			if wsjson.Read(l.ctx, conn, &c) != nil {
-				return
-			}
-			if wsjson.Write(l.ctx, conn, slot.tv.Apply(c)) != nil {
-				return
-			}
-		}
-	}()
-}
-func (l *Lab) Disconnect(name string) {
-	s := l.rooms[name]
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.handoff.Cancel()
-	if s.conn != nil {
-		s.conn.CloseNow()
-		s.conn = nil
-	}
-	if s.agent != nil {
-		s.agent.CloseNow()
-		s.agent = nil
-	}
-}
 func (l *Lab) Close() {
+	l.cancel()
 	for name := range l.rooms {
 		l.Disconnect(name)
 	}
@@ -158,41 +93,83 @@ func (l *Lab) State(name string) control.State {
 	defer s.mu.Unlock()
 	return s.state
 }
-func (l *Lab) VisibleText(name string) string { return l.rooms[name].tv.VisibleText() }
+func (l *Lab) VisibleText(name string) string {
+	s := l.rooms[name]
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.text
+}
 func (l *Lab) Command(name, op, text string) control.Command {
 	s := l.State(name)
 	return control.Command{ID: rand.Text(), Room: name, Device: s.Device, Generation: s.Generation, Revision: s.Revision, Op: op, Text: text, Expires: time.Now().Add(4 * time.Second).UnixMilli()}
 }
 func (l *Lab) Diagnostics() string { l.logMu.Lock(); defer l.logMu.Unlock(); return l.log.String() }
 func (l *Lab) Send(actor string, c control.Command) (status string) {
-	defer func() { l.logMu.Lock(); defer l.logMu.Unlock(); fmt.Fprintln(&l.log, status) }()
+	defer func() {
+		l.logMu.Lock()
+		defer l.logMu.Unlock()
+		if l.log.Len() > 32*1024 {
+			l.log.Reset()
+		}
+		fmt.Fprintln(&l.log, status)
+	}()
 	s := l.rooms[c.Room]
 	if s == nil || !allowed(actor, c.Room) {
 		return "forbidden"
 	}
+	// Serialize dispatch per device without holding its state lock while
+	// waiting for I/O. Drop overlapping input rather than building a queue.
+	if !s.dispatch.TryLock() {
+		return "busy"
+	}
+	defer s.dispatch.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.conn == nil {
+	conn, responses := s.conn, s.responses
+	state := s.state
+	s.mu.Unlock()
+	if conn == nil {
 		return "offline"
 	}
-	// The agent is authoritative for duplicate detection. Fence a previous
-	// session before dispatch, even when the same application is still open.
-	if c.Device != s.state.Device || c.Generation != s.state.Generation {
+	if c.Device != state.Device || c.Generation != state.Generation {
 		return "stale"
+	}
+	if c.Expires <= time.Now().UnixMilli() {
+		return "expired"
 	}
 	ctx, cancel := context.WithTimeout(l.ctx, 2*time.Second)
 	defer cancel()
-	var r control.Result
-	if wsjson.Write(ctx, s.conn, c) != nil || wsjson.Read(ctx, s.conn, &r) != nil {
-		s.conn.CloseNow()
-		s.conn = nil
+	var reply agent.Reply
+	if wsjson.Write(ctx, conn, c) == nil {
+		select {
+		case reply = <-responses:
+		case <-ctx.Done():
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != conn {
 		return "unknown"
 	}
-	s.state = r.State
-	switch r.Status {
-	case "applied", "invalid", "expired", "duplicate", "unsupported", "stale":
-		return r.Status
+	result := reply.Result
+	next := result.State
+	if reply.ID == c.ID && valid(next) && next.Room == c.Room && next.Device == c.Device && next.Generation == c.Generation {
+		switch result.Status {
+		case "applied":
+			if next.Revision == state.Revision+1 {
+				s.handoff.Cancel()
+				s.state = next
+				s.text = ""
+				if c.Op == "insert" {
+					s.text = c.Text
+				}
+				return "applied"
+			}
+		case "invalid", "expired", "duplicate", "unsupported", "stale":
+			return result.Status
+		}
 	}
+	s.detach()
+	l.signal()
 	return "unknown"
 }
 

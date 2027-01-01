@@ -86,3 +86,11 @@ A passing test establishes draft delivery, cancellation, track shutdown and corr
 ### Local slideshow
 
 In the TV window, choose one or more local files. Open Photos to advance every ten seconds. Left and Right browse the selection, and Space toggles pause. When the browser is offline, pressing Home hides the picture locally. Reconnection leaves it hidden until you explicitly return the remote to Home. This safeguard applies to the loaded browser simulation only. It does not power the panel or recover a stopped graphical session.
+
+## Agent recovery
+
+The browser lab starts one isolated child process per paired TV. A private pipe carries the temporary room credential and the per-run TLS certificate. The child opens only an outbound WSS connection. The agent owns the simulated application and focus. The browser still renders the picture. No native compositor is controlled yet.
+
+The test proxy sends through the controller, which pings every 25 seconds and gives each agent 10 seconds to reply. Lost transport invalidates text leases and makes state unavailable. Reconnect uses exponential backoff with jitter capped at 30 seconds. Each successful handshake advances the connection generation. The agent reports its foreground app and clears old field text. If the process itself crashes, its replacement starts at Home. A lost acknowledgment reports unknown, never an automatic retry.
+
+The CLI demo and most unit tests continue to use embedded agents. See [the recovery spec](specs/002-agent-recovery/spec.md) and [process decision](docs/adr/0007-agent-recovery.md). Run `go test -race ./internal/lab` to exercise process replacement, connection loss, duplicate connections, wrong identities, missed pongs and uncertain delivery.

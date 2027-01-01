@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/liesstv/sofahelm/internal/agent"
 	"github.com/liesstv/sofahelm/internal/lab"
 	"github.com/liesstv/sofahelm/internal/remote"
 	"net"
@@ -16,6 +17,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--sim-agent" {
+		if agent.Child(context.Background(), os.Stdin) != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		panic(err)
@@ -23,6 +30,11 @@ func main() {
 	origin := "http://" + ln.Addr().String()
 	l := lab.StartUnpaired(context.Background())
 	defer l.Close()
+	self, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+	l.UseProcesses(self, "--sim-agent")
 	app := remote.New(l, origin)
 	if model := os.Getenv("SOFAHELM_MODEL"); model != "" {
 		python := os.Getenv("SOFAHELM_PYTHON")
