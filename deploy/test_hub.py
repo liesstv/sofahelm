@@ -65,3 +65,12 @@ class TestPhotoScope(unittest.TestCase):
         self.assertEqual(hub.photos.candidates([
             a | dict(originalFileName="Screenshot-12.png"),
             a | dict(width=12), a | dict(visibility="locked"), a, a | dict(id="b")]), [a])
+
+    def test_caption(self):
+        exif = dict(city="Montréal", state="Québec", country="Canada", latitude=1,
+                    longitude=2, dateTimeOriginal="2025-01-02T02:30:00Z")
+        self.assertEqual(hub.photos.caption(dict(exifInfo=exif, localDateTime="2025-01-01T21:30:00")),
+                         "Montréal, Québec, Canada  ·  Jan 1, 2025")
+        self.assertEqual(hub.photos.caption(dict(exifInfo=dict(city="Berlin", state="Berlin"))), "Berlin")
+        self.assertEqual(hub.photos.caption(dict(localDateTime="invalid")), "")
+        self.assertEqual(hub.photos.caption(dict(exifInfo=None)), "")

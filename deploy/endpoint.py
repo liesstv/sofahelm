@@ -593,6 +593,7 @@ def activate(app):
     style.load_from_string("""
         window {background: #0b1922; color: #effbf9;}
         label {font-size: 26px;}
+        .photo-caption {background: rgba(6,16,24,0.68); color: white; border-radius: 18px; padding: 14px 24px; font-size: 29px; font-weight: 600;}
         .clock {background: rgba(6,16,24,0.62); border-radius: 25px; padding: 18px 32px;}
         .clock label {color: #ffffff; text-shadow: 0 1px 4px #000000;}
         .clock label:last-child {font-size: 19px; color: #a9ecdb;}

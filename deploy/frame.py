@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import threading
 import time
+from urllib.parse import unquote
 
 import aiohttp
 from PIL import Image, ImageOps, ImageFilter
@@ -37,6 +38,11 @@ class Frame(Gtk.Overlay):
         self.hint = Gtk.Label(xalign=0, margin_top=10)
         for label in (self.clock, self.date, self.hint):
             self.info.append(label)
+        self.caption = Gtk.Label(halign=Gtk.Align.START, valign=Gtk.Align.START,
+                                 margin_start=72, margin_top=56, visible=False,
+                                 max_width_chars=52, wrap=True, xalign=0)
+        self.caption.add_css_class("photo-caption")
+        self.add_overlay(self.caption)
         self.qr = Gtk.Image(pixel_size=218, halign=Gtk.Align.END, valign=Gtk.Align.END,
                             margin_end=64, margin_bottom=64)
         self.add_overlay(self.qr)
@@ -69,7 +75,7 @@ class Frame(Gtk.Overlay):
                                   headers={"Authorization": "Bearer " + key},
                                   allow_redirects=False) as response:
                 if response.status == 200:
-                    return BytesIO(await response.read())
+                    return BytesIO(await response.read()), unquote(response.headers.get("X-Frame-Caption", ""))
 
     def load(self, mode):
         result = None
@@ -79,6 +85,7 @@ class Frame(Gtk.Overlay):
             except (aiohttp.ClientError, OSError):
                 src = None
             if src:
+                src, caption = src
                 with Image.open(src) as raw:
                     photo = ImageOps.exif_transpose(raw).convert("RGB")
                 size = (1920, 1080)
@@ -88,7 +95,7 @@ class Frame(Gtk.Overlay):
                 canvas.paste(photo, ((1920-photo.width)//2, (1080-photo.height)//2))
                 buf = BytesIO()
                 canvas.save(buf, "JPEG", quality=91)
-                result = buf.getvalue()
+                result = buf.getvalue(), caption
         finally:
             GLib.idle_add(self.ready, mode, result)
 
@@ -102,6 +109,9 @@ class Frame(Gtk.Overlay):
 
     def display(self):
         image = self.images[1] if self.slides.get_visible_child() == self.images[0] else self.images[0]
-        image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(self.history[self.index])))
+        data, caption = self.history[self.index]
+        self.caption.set_label(caption)
+        self.caption.set_visible(bool(caption))
+        image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
         self.slides.set_visible_child(image)
         print("Immich preview displayed", flush=True)

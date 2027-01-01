@@ -1,5 +1,7 @@
 """Read-only, operator-scoped Immich preview selection."""
 import asyncio
+from datetime import date
+from urllib.parse import quote
 from collections import defaultdict
 import re
 import json
@@ -57,6 +59,23 @@ def order(items, mode):
     return items
 
 
+def caption(asset):
+    exif = asset.get("exifInfo") or {}
+    parts = []
+    for field in ("city", "state", "country"):
+        value = " ".join((exif.get(field) or "").split())[:64]
+        if value and value not in parts:
+            parts.append(value)
+    location = ", ".join(parts)
+    for stamp in (asset.get("localDateTime"), exif.get("dateTimeOriginal")):
+        try:
+            taken = date.fromisoformat((stamp or "")[:10])
+        except ValueError:
+            continue
+        return "  ·  ".join(filter(None, (location, taken.strftime("%b %-d, %Y"))))
+    return location
+
+
 async def preview(mode):
     global queue, deadline, previous_mode
     if not config.exists():
@@ -104,11 +123,13 @@ async def preview(mode):
                 ids = [item["id"] for item in result["assets"]["items"]]
                 if ids != ([asset] if flag else []):
                     raise web.HTTPNoContent()
-        if not eligible(await get("assets/"+asset), source, verified=True):
+        details = await get("assets/"+asset)
+        if not eligible(details, source, verified=True):
             raise web.HTTPNoContent()
         async with client.get(base+"assets/"+asset+"/thumbnail?size=preview",
                               allow_redirects=False) as response:
             if response.status != 200 or response.content_type not in ("image/jpeg", "image/webp", "image/png"):
                 raise web.HTTPServiceUnavailable()
             return web.Response(body=await response.read(), content_type=response.content_type,
-                                headers={"Cache-Control": "no-store"})
+                                headers={"Cache-Control": "no-store",
+                                         "X-Frame-Caption": quote(caption(details), safe="")})
