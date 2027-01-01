@@ -62,14 +62,23 @@ func (c Command) Check(s State, now time.Time) string {
 }
 
 type TV struct {
-	mu    sync.Mutex
-	state State
-	text  string
-	seen  map[string]time.Time
+	present func(string) error
+	mu      sync.Mutex
+	state   State
+	text    string
+	seen    map[string]time.Time
 }
 
 func NewTV(room, device string) *TV {
 	return &TV{state: State{Room: room, Device: device, App: "home"}, seen: make(map[string]time.Time)}
+}
+
+// SetPresenter installs a trusted local display driver. It receives only
+// validated application names and must return after confirming the surface.
+func (t *TV) SetPresenter(fn func(string) error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.present = fn
 }
 func (t *TV) Snapshot() State {
 	t.mu.Lock()
@@ -110,6 +119,9 @@ func (t *TV) Apply(c Command) Result {
 	default:
 		if c.Op == "select" {
 			c.Op = []string{"photos", "search"}[t.state.Focus]
+		}
+		if t.present != nil && t.present(c.Op) != nil {
+			return Result{"unconfirmed", t.state}
 		}
 		if c.Op == "photos" {
 			t.state.Focus = 0

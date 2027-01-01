@@ -7,3 +7,5 @@ A local operator needs evidence that Home actually focuses a managed surface on 
 - S3 A simulated service outage must not block local Home. Use a separate headless compositor for tests. No access to host display sockets or controller required.
 
 Success means ten verified round trips, failed selection of a missing player and successful Home after a player exit. This is a compositor probe, not a claim of physical display compatibility.
+
+S4 Controller success requires actual compositor confirmation in the isolated seat test. Exercise a controller command through the proxy, outbound agent and native window switch. On driver failure withhold success and the requested application revision. Use placeholder windows only.

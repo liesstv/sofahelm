@@ -102,3 +102,9 @@ The optional [room-scoped REST API](docs/automation.md) uses separate expiring m
 [Optional MCP and health checks](docs/automation.md#optional-mcp-client-access) are included in the same local binary. The MCP adapter uses the official Go SDK. Explicitly opt in to machine access. No existing client configuration is changed.
 
 CI runs the browser integration suite on desktop Chromium and WebKit in disposable hosted environments with hash-locked Python dependencies. It uses synthetic photos, temporary grants, and no real speech or credentials. These tests do not establish physical phone or TV compatibility.
+
+## Wayland validation
+
+The [seat probe](specs/004-seat/spec.md) runs in CI on an isolated Sway headless output. Two native Wayland clients stand in for launcher and player. The test uses exact process, application and output identity. It switches fullscreen focus ten times, queries Sway after every transition, checks a controller request through the outbound agent and verifies Home after player exit. Missing surfaces cannot generate a successful acknowledgment.
+
+This proves a compositor control mechanism only. The normal demo stays in browser simulation mode and never accesses a desktop session. The fixture does not establish HDMI visibility, DRM playback, physical remote mapping, audio routing or real kiosk startup.

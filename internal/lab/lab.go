@@ -165,6 +165,8 @@ func (l *Lab) Send(actor string, c control.Command) (status string) {
 				l.signal()
 				return "applied"
 			}
+		case "unconfirmed":
+			return "unknown"
 		case "invalid", "expired", "duplicate", "unsupported", "stale":
 			return result.Status
 		}

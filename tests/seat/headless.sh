@@ -30,9 +30,9 @@ if ! [[ -S "$SWAYSOCK" ]]; then cat "$XDG_RUNTIME_DIR/sway.log"; exit 1; fi
 wayland=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -print -quit)
 test -n "$wayland"
 export WAYLAND_DISPLAY="${wayland##*/}"
-foot --app-id=sofahelm-home sleep 100 &
+foot --app-id=sofahelm-home sleep 240 &
 home=$!
-foot --app-id=sofahelm-player sleep 100 &
+foot --app-id=sofahelm-player sleep 240 &
 player=$!
 for _ in {1..100}; do
     count=$(swaymsg -r -t get_tree | jq '[..|objects|.app_id?|strings|select(startswith("sofahelm-"))]|length')
@@ -47,6 +47,8 @@ for _ in {1..10}; do
     seat -pid "$player" player
     seat -check -pid "$player" player
 done
+SOFAHELM_HEADLESS_FIXTURE=yes HOME_PID="$home" PLAYER_PID="$player" \
+    go test -count=1 -timeout=30s -v -run '^TestHeadlessRoundTrip$' ./internal/lab
 kill "$player"
 wait "$player" || true
 if seat -pid "$player" player; then exit 1; fi
