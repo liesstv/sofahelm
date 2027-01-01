@@ -449,11 +449,11 @@ def jelly_play(window, check_only=False, focus=False):
 
 
 def focus_details(generation, attempts=10):
-    if not player or generation != command_number or current_app != "Jellyfin":
+    if not player or generation != command_number or current_app not in ("Jellyfin", "Viki"):
         return False
     try:
         browser = active_browser()
-        if browser and jelly_play(browser, focus=True):
+        if browser and (jelly_play(browser, focus=True) if current_app == "Jellyfin" else viki_play(browser, False, focus=True)):
             return False
     except GLib.Error:
         pass
@@ -462,7 +462,7 @@ def focus_details(generation, attempts=10):
     return False
 
 
-def viki_play(window, select):
+def viki_play(window, select, focus=False):
     for doc in recent.descendants(window, [300]):
         if doc.get_role_name() != "document web" or not doc.get_state_set().contains(Atspi.StateType.SHOWING):
             continue
@@ -470,6 +470,8 @@ def viki_play(window, select):
         url = urlsplit(attrs.get("DocURL") or attrs.get("URI", ""))
         if url.scheme != "https" or url.hostname not in ("www.viki.com", "viki.com"):
             continue
+        if focus and "/videos/" in url.path:
+            return False
         primary = None
         for node in recent.descendants(doc, [550]):
             role = node.get_role_name()
@@ -479,6 +481,8 @@ def viki_play(window, select):
                 continue
             focused = node.get_state_set().contains(Atspi.StateType.FOCUSED)
             if focused and role == "entry":
+                return False
+            if focus and focused:
                 return False
             if focused and role == "link":
                 link = node.get_hyperlink()
@@ -495,9 +499,11 @@ def viki_play(window, select):
                 rect = node.get_extents(Atspi.CoordType.WINDOW)
                 if rect.width > 150 and rect.height > 30:
                     primary = node
-                elif "/videos/" in url.path and label in ("play", "pause"):
+                elif not focus and "/videos/" in url.path and label in ("play", "pause"):
                     return node.do_action(0)
         if primary:
+            if focus:
+                return primary.grab_focus()
             primary.scroll_to(Atspi.ScrollType.ANYWHERE)
             return primary.do_action(0)
     return False
@@ -552,6 +558,8 @@ def press(name, text):
         if current_app == "Jellyfin" and jelly_play(browser_window):
             return True
         if current_app == "Viki" and viki_play(browser_window, name == "Select"):
+            if name == "Select":
+                GLib.timeout_add(450, focus_details, command_number)
             return True
         if watch and watch_select(browser_window, name == "Select"):
             return True
@@ -574,7 +582,7 @@ def press(name, text):
         name = "Previous" if name == "Left" else "Next"
     if name in ("Select", "Click"):
         profile_mode = False
-        if current_app == "Jellyfin":
+        if current_app in ("Viki", "Jellyfin"):
             GLib.timeout_add(350, focus_details, command_number)
     return send_input(name, text)
 
@@ -648,14 +656,19 @@ def jelly_poll(generation, attempts, search=False, resume="", finish=None):
             elif resume:
                 play = next((p for t,p,_ in cards if t == resume), None)
                 if play:
-                    finish(bool(play.do_action(0)))
+                    started = bool(play.do_action(0))
+                    if started:
+                        recent.remember("Jellyfin", resume)
+                    finish(started)
                 elif attempts > 1:
                     GLib.timeout_add(600, jelly_poll, generation, attempts-1, search, resume, finish)
                 else:
                     finish(False)
             else:
+                known = {i["title"] for i in recent.items if i["app"] == "Jellyfin"}
                 for title, _, _ in reversed(cards):
-                    recent.remember("Jellyfin", title)
+                    if title not in known:
+                        recent.remember("Jellyfin", title)
                 if finish:
                     finish(recent.listing())
             return False
