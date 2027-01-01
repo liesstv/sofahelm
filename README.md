@@ -54,3 +54,31 @@ The optional browser test uses Python with Playwright, Pillow and zxing-cpp. Ins
 go build -o /tmp/sofahelm-lab ./cmd/controller
 python3 tests/browser.py /tmp/sofahelm-lab chromium
 ```
+
+## TV window and local dictation
+
+Pair a simulated TV and choose **Open TV window**. Use Left, Right and Enter on the launcher, or the remote in the first tab. Home, Escape and Backspace return to the launcher. Choose a local JPEG, PNG or WebP in the TV window before opening Photos. The browser holds an object URL only. Exit with Home. The graphic shown without a selected file is illustrative.
+
+For optional offline speech, install the worker into a dedicated Python 3.13 environment. Obtain the multilingual [Whisper base weights](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base.bin) in advance, respecting their license. From the repository root on Linux, with the file saved under the ignored private directory, run
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r workers/requirements.txt
+echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  private/ggml-base.bin' | sha256sum --check
+export SOFAHELM_PYTHON="$PWD/.venv/bin/python"
+export SOFAHELM_MODEL="$PWD/private/ggml-base.bin"
+export SOFAHELM_WORKER="$PWD/workers/whisper.py"
+go run ./cmd/controller
+```
+
+Use Search → Type on phone → Open editor in a new tab. Select English or Spanish. Tap Start dictation and Stop, or hold the talk button. Discard cancels. Check the draft before Send. The server admits one active utterance and stops capture after about 20 seconds. Closing the editor, leaving the page or changing the TV field interrupts recognition. Only the local demo controller runs inference here. See [the speech decision](docs/adr/0006-voice-lab.md).
+
+The optional browser speech test requires a local model, Playwright Chromium, and a non-sensitive synthetic speech WAV. It uses Chromium's fake microphone. The first few seconds should contain speech.
+
+```sh
+go build -o /tmp/sofahelm-lab ./cmd/controller
+python3 tests/e2e/speech/browser.py /tmp/sofahelm-lab en /path/to/synthetic-en.wav
+python3 tests/e2e/speech/browser.py /tmp/sofahelm-lab es /path/to/synthetic-es.wav
+```
+
+A passing test establishes draft delivery, cancellation, track shutdown and corrected text insertion. It does not certify accuracy. With synthetic English and Spanish fixtures on the development host, Whisper base recognized a short English phrase but misheard the Spanish show title. Quantized Small improved the title without getting it fully correct. Do not generalize from these two samples.

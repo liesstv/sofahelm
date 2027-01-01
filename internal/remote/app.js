@@ -1,7 +1,17 @@
 'use strict';
 const el = id => document.getElementById(id);
+const tvRoom = new URLSearchParams(location.search).get('tv');
+const isTV = ['living','bedroom'].includes(tvRoom);
+if (isTV) {
+  document.body.classList.add('tv');
+  el('room').value = tvRoom;
+  el('room').parentElement.hidden = true;
+  el('tools').hidden = false;
+  el('roomname').textContent = el('room').selectedOptions[0].text;
+  document.title = el('roomname').textContent + ' · SofaHelm TV';
+}
 let challenge = location.hash.slice(1);
-history.replaceState(null, '', '/');
+history.replaceState(null, '', isTV ? '/?tv='+tvRoom : '/');
 let room = el('room').value, state, events, lease, refreshID = 0, qrTimer, editTimer;
 const notice = text => el('notice').textContent = text;
 function hideCode() {
@@ -12,12 +22,18 @@ function hideCode() {
   el('qr').hidden = el('hint').hidden = true;
 }
 function resetEdit() {
+  discard();
   clearTimeout(editTimer);
   lease = null;
   el('phrase').value = '';
   el('entry').hidden = true;
 }
 function signedOut() {
+  ++refreshID;
+  state = null;
+  if (el('picture').src) URL.revokeObjectURL(el('picture').src);
+  el('picture').removeAttribute('src');
+  el('file').value = '';
   events?.close();
   events = null;
   resetEdit();
@@ -29,7 +45,7 @@ function signedOut() {
 async function api(action, fields = {}) {
   const response = await fetch('/api', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action,room,revision:state?.revision,...fields})
+    body:JSON.stringify({action,room,revision:state?.revision,generation:state?.generation,...fields})
   });
   if (response.status === 401) signedOut();
   if (!response.ok) throw new Error(String(response.status));
@@ -59,6 +75,13 @@ async function refresh() {
   if (!state) return;
   el('app').textContent = state.app[0].toUpperCase()+state.app.slice(1);
   el('app').parentElement.dataset.app = state.app;
+  el('openTV').hidden = isTV;
+  el('openTV').href = '/?tv='+room;
+  el('arrows').hidden = isTV || state.app !== 'home';
+  for (const [n,id] of ['photos','search'].entries())
+    el(id).setAttribute('aria-current',String(n === state.focus));
+  el('picture').hidden = state.app !== 'photos' || !el('picture').src;
+  document.body.dataset.app = state.app;
   if (state.app === 'search' && !lease) {
     try {
       const text = await api('display');
@@ -120,8 +143,17 @@ bind('enroll',async () => {
   el('code').value = '';
   await api('pair',{key});await refresh();
 },'submit');
-for (const op of ['home','photos','search']) bind(op,async () => {
-  await api(op);await refresh();
+// Serialize gestures from this tab, but discard them after a room switch
+// or a long stall. Never retry a failed control request.
+let pending = Promise.resolve();
+for (const op of ['home','photos','search','left','right','select']) bind(op,() => {
+  const target = room, generation = state?.generation, expires = Date.now()+750;
+  pending = pending.then(async () => {
+    if (!state || room !== target || generation !== state.generation || Date.now() >= expires) return;
+    await api(op,{expires});
+    await refresh();
+  }).catch(problem);
+  return pending;
 });
 bind('show',async () => {
   const target=room, revision=state.revision;
@@ -135,7 +167,7 @@ bind('show',async () => {
 });
 bind('cancel',async () => {resetEdit();await refresh();});
 bind('entry',async () => {
-  if (!lease) return;
+  if (!lease || active) return;
   const key = lease.key, text = el('phrase').value;
   resetEdit();
   try {await api('send',{key,text});notice('Sent to TV.');}
@@ -146,8 +178,137 @@ start().catch(problem);
 window.addEventListener('hashchange', () => {
   if (!location.hash) return;
   challenge = location.hash.slice(1);
-  history.replaceState(null, '', '/');
+  history.replaceState(null, '', isTV ? '/?tv='+tvRoom : '/');
   resetEdit();
   hideCode();
   start().catch(problem);
+});
+
+let active;
+function releaseAudio(job) {
+  clearTimeout(job.timer);
+  if (job.node) job.node.port.onmessage = null;
+  job.stream?.getTracks().forEach(t => t.stop());
+  if (job.context.state !== 'closed') job.context.close().catch(()=>{});
+}
+function discard(message='') {
+  const job = active;
+  active = null;
+  if (job) {
+    releaseAudio(job);
+    job.socket?.close();
+  }
+  el('voice').textContent = message;
+  el('record').textContent = 'Start dictation';
+  el('record').setAttribute('aria-pressed','false');
+  el('abort').hidden = true;
+  for (const id of ['record','send','phrase','lang','hold']) el(id).disabled = false;
+}
+function finish() {
+  const job = active;
+  if (!job || job.done) return;
+  if (!job.recording) return discard('Recording cancelled.');
+  job.done = true;
+  releaseAudio(job);
+  el('record').disabled = true;
+  el('record').setAttribute('aria-pressed','false');
+  el('voice').textContent = 'Mic off · Transcribing locally…';
+  if (job.socket.readyState === WebSocket.OPEN) job.socket.send('finish');
+  else discard('Connection lost.');
+}
+async function dictate(held) {
+  if (active || !lease) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode)
+    return discard('Microphone capture unavailable. Type instead.');
+  let context;
+  try { context = new AudioContext({sampleRate:16000}); }
+  catch { return discard('Audio format unavailable. Type instead.'); }
+  const job = active = {context,held};
+  for (const id of ['send','phrase','lang']) el(id).disabled = true;
+  el('abort').hidden = false;
+  el('voice').textContent = 'Checking local speech…';
+  el('record').textContent = 'Stop';
+  try {
+    await job.context.resume();
+    await job.context.audioWorklet.addModule('/capture.js');
+    if (active !== job) return;
+    const ws = job.socket = new WebSocket(location.origin.replace(/^http/,'ws')+'/speech');
+    ws.onopen = () => {
+      if (active === job) ws.send(JSON.stringify({room,key:lease.key,lang:el('lang').value}));
+    };
+    ws.onclose = () => {
+      if (active === job) discard('Speech connection closed. Type or retry.');
+    };
+    ws.onmessage = async e => {
+      if (active !== job) return;
+      const result = JSON.parse(e.data);
+      if (result.status === 'final') {
+        el('phrase').value = result.text;
+        discard('Review your text before sending.');
+        return;
+      }
+      if (result.status !== 'ready') {
+        discard(({busy:'Local worker busy.',unavailable:'No local worker configured.',invalid:'Recording too short or field expired.'})[result.status] || 'Could not transcribe. Try again.');
+        return;
+      }
+      el('voice').textContent = 'Waiting for microphone permission…';
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+        if (active !== job) {stream.getTracks().forEach(t=>t.stop());return;}
+        job.stream = stream;
+        const node = job.node = new AudioWorkletNode(job.context,'pcm');
+        node.port.onmessage = event => {
+          if (active !== job || job.done) return;
+          if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 16000) return discard('Audio interrupted.');
+          ws.send(event.data);
+        };
+        stream.getAudioTracks()[0].onended = () => {
+          if (active === job && !job.done) discard('Microphone disconnected.');
+        };
+        job.context.createMediaStreamSource(stream).connect(node).connect(job.context.destination);
+        job.recording = true;
+        el('record').setAttribute('aria-pressed','true');
+        el('voice').textContent = '● Recording · Local Whisper · 20 seconds max';
+        job.timer = setTimeout(finish,19500);
+      } catch {
+        if (active === job) discard('Microphone unavailable. Check permission or type.');
+      }
+    };
+  } catch {
+    if (active === job) discard('Audio setup failed. Type instead.');
+  }
+}
+el('record').onclick = () => active ? finish() : dictate(false);
+el('abort').onclick = () => discard('Recording discarded.');
+el('hold').onpointerdown = e => {
+  if (!e.isPrimary || active) return;
+  el('hold').setPointerCapture(e.pointerId);
+  dictate(true);
+};
+el('hold').onpointerup = () => {if (active?.held) finish();};
+el('hold').onpointercancel = () => {if (active?.held) discard();};
+el('hold').onlostpointercapture = () => {if (active?.held && !active.done) discard();};
+window.addEventListener('pagehide', () => resetEdit());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && active) discard('Recording discarded.');
+});
+
+el('file').onchange = () => {
+  const file = el('file').files[0];
+  if (!file || !['image/jpeg','image/webp','image/png'].includes(file.type)) return;
+  if (el('picture').src) URL.revokeObjectURL(el('picture').src);
+  el('picture').src = URL.createObjectURL(file);
+  el('picture').hidden = state?.app !== 'photos';
+};
+el('full').onclick = () => document.documentElement.requestFullscreen().catch(problem);
+document.addEventListener('keydown', e => {
+  if (!isTV || !state || lease || e.target.matches('input,select,textarea')) return;
+  let action = {Escape:'home',Backspace:'home',Home:'home'}[e.key];
+  if (state.app === 'home')
+    action ||= {ArrowLeft:'left',ArrowRight:'right',Enter:'select'}[e.key];
+  else if (state.app === 'search' && e.key === 'Enter' && !el('show').hidden)
+    action = 'show';
+  if (!action) return;
+  e.preventDefault();
+  if (!e.repeat) el(action).click();
 });

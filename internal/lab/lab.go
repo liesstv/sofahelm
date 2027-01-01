@@ -262,3 +262,13 @@ func (l *Lab) LocalHome(name string) {
 	}
 	s.tv.LocalHome()
 }
+
+func (l *Lab) Editing(name, actor, key string) bool {
+	s := l.rooms[name]
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.handoff.Active(key, actor, s.field(), time.Now())
+}

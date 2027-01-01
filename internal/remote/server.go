@@ -12,14 +12,17 @@ import (
 	"time"
 )
 
-//go:embed index.html app.js app.css
+//go:embed index.html app.js app.css capture.js
 var files embed.FS
 
 type request struct {
 	Action, Key, Room, Text string
-	Revision                uint64
+	Revision, Generation    uint64
+	Expires                 int64
 }
 type Server struct {
+	Transcribe       Recognizer
+	processor        chan struct{}
 	mu               sync.Mutex
 	origin, Password string
 	Codes            map[string]string
@@ -32,7 +35,7 @@ type Server struct {
 }
 
 func New(l *lab.Lab, origin string) *Server {
-	return &Server{origin: origin, Password: rand.Text(), Codes: map[string]string{"living": rand.Text()[:12], "bedroom": rand.Text()[:12]}, displays: map[string]string{}, sessions: map[string]time.Time{}, clock: time.Now, until: time.Now().Add(5 * time.Minute), lab: l, changed: make(chan struct{})}
+	return &Server{processor: make(chan struct{}, 1), origin: origin, Password: rand.Text(), Codes: map[string]string{"living": rand.Text()[:12], "bedroom": rand.Text()[:12]}, displays: map[string]string{}, sessions: map[string]time.Time{}, clock: time.Now, until: time.Now().Add(5 * time.Minute), lab: l, changed: make(chan struct{})}
 }
 func (s *Server) notify() { close(s.changed); s.changed = make(chan struct{}) }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -45,8 +48,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case "/", "/app.js", "/app.css":
+	case "/", "/app.js", "/app.css", "/capture.js":
 		http.FileServerFS(files).ServeHTTP(w, r)
+		return
+	case "/speech":
+		s.speech(w, r)
 		return
 	case "/events":
 		s.events(w, r)
@@ -138,7 +144,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := s.lab.State(name)
-	if in.Revision != state.Revision {
+	// Home targets the room, never the previously focused app or field.
+	if in.Generation != state.Generation || (in.Action != "home" && in.Revision != state.Revision) {
 		w.WriteHeader(409)
 		return
 	}
@@ -168,8 +175,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Local-Handoff", code)
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(data)
-	case "photos", "home", "search":
+	case "photos", "home", "search", "left", "right", "select":
+		if in.Expires <= now.UnixMilli() || in.Expires > now.Add(750*time.Millisecond).UnixMilli() {
+			w.WriteHeader(409)
+			return
+		}
 		c := s.lab.Command(name, in.Action, "")
+		c.Expires = in.Expires
 		if s.lab.Send("viewer", c) != "applied" {
 			w.WriteHeader(409)
 			return

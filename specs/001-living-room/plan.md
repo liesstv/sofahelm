@@ -18,3 +18,8 @@ Test field exit and stale Send against the preview and simulated agent. The cont
 
 ### Local browser milestone
 Use a loopback-only development shell with a disposable operator account, console codes and in-memory grants. Push updates on change. Test bad origin, failed authentication, logout, room mismatch and stale field. Use browser automation to decode the PNG independently, edit Unicode and verify single use. Only synthetic content. Production identity, service credentials, physical pairing, LAN access and trusted TLS remain separate gates.
+
+### Speech verification
+Use a separate authenticated socket bound to a live edit lease. Stream mono 16 kHz PCM from AudioWorklet for at most 20 seconds. Bound processor admission and cancel subprocesses on disconnect. First use a blocked synthetic worker and prove Home can still run. Then use synthetic microphone files with the local multilingual model, compare English and Spanish, and confirm editing precedes insertion. Pending hardware checks remain separate.
+
+Launch a second window for the paired session. Keep foreground and tile position on the simulated agent. Use a browser-local image object URL. Test keyboard and remote changes, focus restoration, stale fields and absence of photo uploads before claiming desktop simulation support.

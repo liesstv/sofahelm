@@ -1,4 +1,4 @@
 [
-  {"room":"living","device":"tv-a","capabilities":["photos","home","search","insert"]},
-  {"room":"bedroom","device":"tv-b","capabilities":["photos","home","search","insert"]}
+  {"room":"living","device":"tv-a","capabilities":["photos","home","search","insert","left","right","select"]},
+  {"room":"bedroom","device":"tv-b","capabilities":["photos","home","search","insert","left","right","select"]}
 ]

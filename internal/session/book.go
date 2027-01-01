@@ -58,3 +58,10 @@ func (b *Book) Cancel() {
 	b.token = ""
 	b.editor = ""
 }
+
+// Active checks the current editor without consuming the one-shot grant.
+func (b *Book) Active(key, actor string, f Field, now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return actor != "" && actor == b.editor && key != "" && key == b.token && b.field == f && now.Before(b.until)
+}

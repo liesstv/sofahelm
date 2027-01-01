@@ -8,3 +8,7 @@ private/
 .codex/
 node_modules/
 dist/
+*.bin
+*.wav
+__pycache__/
+.venv/

@@ -10,6 +10,7 @@ import (
 )
 
 type State struct {
+	Focus      int    `json:"focus"`
 	Room       string `json:"room"`
 	Device     string `json:"device"`
 	Generation uint64 `json:"generation"`
@@ -42,6 +43,10 @@ func (c Command) Check(s State, now time.Time) string {
 		return "stale"
 	}
 	switch c.Op {
+	case "left", "right", "select":
+		if s.App != "home" || c.Text != "" {
+			return "invalid"
+		}
 	case "photos", "home", "search":
 		if c.Text != "" {
 			return "invalid"
@@ -88,9 +93,23 @@ func (t *TV) Apply(c Command) Result {
 	if err := c.Check(t.state, now); err != "" {
 		return Result{err, t.state}
 	}
-	if c.Op == "insert" {
+	switch c.Op {
+	case "left":
+		t.state.Focus = 0
+	case "right":
+		t.state.Focus = 1
+	case "insert":
 		t.text = c.Text
-	} else {
+	default:
+		if c.Op == "select" {
+			c.Op = []string{"photos", "search"}[t.state.Focus]
+		}
+		if c.Op == "photos" {
+			t.state.Focus = 0
+		}
+		if c.Op == "search" {
+			t.state.Focus = 1
+		}
 		t.state.App = c.Op
 		t.text = ""
 	}

@@ -67,3 +67,19 @@ func TestLocalHomeOffline(t *testing.T) {
 		t.Fatal("local state was overwritten")
 	}
 }
+
+func TestFocus(t *testing.T) {
+	l := lab.Start(t.Context())
+	defer l.Close()
+	for _, op := range []string{"right", "select", "home"} {
+		if l.Send("viewer", l.Command("living", op, "")) != "applied" {
+			t.Fatal(op)
+		}
+		if op == "select" && l.State("living").App != "search" {
+			t.Fatal("wrong selection")
+		}
+	}
+	if l.State("living").Focus != 1 || l.State("bedroom").Focus != 0 {
+		t.Fatal("lost focus")
+	}
+}

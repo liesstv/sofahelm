@@ -27,3 +27,7 @@ US1 precedes US2. US3 reuses the US2 field contract. No deployment in this featu
 - [x] T014 [US3] Test field and connection binding in internal/session/ (FR-007).
 - [x] T015 [US1] Test browser authentication, pairing and invalidation in internal/remote/ before implementing the development controller (FR-008, FR-009).
 - [x] T016 [US3] Decode QR and verify two isolated browsers in tests/browser.py (FR-010).
+- [x] T017 [US2] Exercise both languages with synthetic microphone input in the browser, check tracks stop and confirm no automatic submission (FR-011).
+- [x] T018 [US1] Verify dedicated TV view, arrow navigation, local image and synchronized remote via Playwright (FR-012).
+
+Partial coverage — T006 has a stalled fake worker, session cancellation and synthetic browser coverage in internal/remote/speech_test.go and tests/e2e/speech/. T007 supports controller-hosted whisper.cpp only. T013 checks synthetic markers against the in-memory lab and working directory. Actual proxy logs and persistence adapters remain untested. T004 and T005 have browser simulations only. T009 has a real QR image and same-machine scan path. Physical phones and trusted HTTPS are outstanding.

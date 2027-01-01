@@ -10,14 +10,21 @@
 <label>Television<select id="room"><option value="living">Living room</option><option value="bedroom">Bedroom</option></select></label>
 <form id="enroll" hidden><h1>Pair this TV</h1><label>One-time room code from the simulator<input id="code" autocomplete="off" required></label><button id="pair">Pair TV</button></form>
 <div id="panel" hidden>
-<article><small>SIMULATED DISPLAY</small><h1 id="app"></h1><p id="display"></p>
+<a id="openTV" target="_blank" rel="noopener">Open TV window ↗</a>
+<div id="tools" hidden><span id="roomname"></span><button id="full">Full screen</button>
+<label>Choose local photo<input type="file" accept="image/jpeg,image/png,image/webp" id="file"></label></div>
+<article><img id="picture" hidden alt="Selected photo"><small>SIMULATED DISPLAY</small><h1 id="app"></h1><p id="display"></p>
 <img id="qr" hidden alt="Scan to type into the current search field">
 <p id="hint" hidden>Valid for 90 seconds · Same computer only<br><a id="local" target="_blank" rel="noopener noreferrer">Open editor in a new tab</a></p></article>
 <nav><button id="home">Home</button><button id="photos">Photos</button><button id="search">Search</button></nav>
+<nav id="arrows" hidden><button id="left" aria-label="Move left">←</button><button id="select">OK</button><button id="right" aria-label="Move right">→</button></nav>
 <button id="show" hidden>Type on phone · Show QR</button>
 </div></section>
 <form id="entry" hidden><small id="target"></small><h1>Type on TV</h1><label>Search text<input id="phrase" autocomplete="off" required maxlength="1000"></label>
-<p>Your keyboard’s dictation may use a cloud service. Local speech is still in development.</p>
+<p>Your keyboard’s dictation may use a cloud service. The buttons below use local Whisper only.</p>
+<label>Dictation language<select id="lang"><option value="en">English</option><option value="es">Español</option></select></label>
+<nav><button type="button" id="record">Start dictation</button><button type="button" id="hold">Hold to talk</button></nav>
+<button type="button" id="abort" hidden>Discard recording</button><p id="voice" role="status"></p>
 <button id="send">Send to TV</button><button type="button" id="cancel">Cancel</button></form>
 <p role="status" id="notice"></p>
 </main></body></html>

@@ -21,3 +21,33 @@ article[data-app=photos]{background:linear-gradient(150deg,transparent 60%,#2351
 #qr{width:min(320px,100%);border-radius:6px;display:block;margin:auto}
 [hidden]{display:none!important}
 a{color:#9cead1}
+#hold{touch-action:none;user-select:none}#voice{color:#9cead1}#record[aria-pressed=true]{background:#8d273c}button:disabled{opacity:.55}
+#openTV{display:block;margin-top:16px}
+#tools{display:flex;align-items:center;gap:22px}
+#tools button,#tools label{width:auto;margin:0;padding:8px 14px;min-height:0;border-radius:10px;background:#243447;cursor:pointer;font-size:16px}
+#tools span{margin-right:auto}
+#file{display:none}
+.tv main{max-width:100%;padding:4vh 6vw}
+.tv header{margin-bottom:3vh}
+.tv header b{font-size:2.5vw}
+.tv article{min-height:35vh;margin:4vh 0;padding:4vw;background:radial-gradient(circle at 80% 100%,#356479,transparent 65%),#1b2d44}
+.tv article h1{font-size:5vw}
+.tv #display{font-size:3vw;max-height:24vh;overflow:auto}
+.tv #panel nav{gap:2vw}
+.tv #panel nav button{min-height:13vh;font-size:2.4vw}
+.tv #photos{background:#1e635a}
+.tv #search{background:#504979}
+.tv button[aria-current=true],#arrows button:focus-visible{outline:4px solid #d5fff0;outline-offset:5px}
+.tv[data-app=home] #home{display:none}
+.tv[data-app=photos] article{position:fixed;inset:0;margin:0;border:none;border-radius:0;background:linear-gradient(150deg,transparent 60%,#235155 60%),linear-gradient(25deg,#193544 32%,transparent 32%),radial-gradient(circle at 75% 35%,#ffeac3 7%,transparent 7.4%),linear-gradient(#555989,#ecad81)}
+.tv[data-app=photos] article>:not(img){display:none}
+.tv[data-app=photos] #home{position:fixed;bottom:3vh;left:3vw;width:auto;font-size:18px;min-height:0;opacity:0}
+.tv[data-app=photos] #home:is(:hover,:focus-visible){opacity:1}
+#picture{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;background:#060910}
+.tv article:has(#qr:not([hidden])){display:grid;grid-template-columns:1fr auto;gap:12px;padding:3vh 4vw}
+.tv #qr{grid-column:2;grid-row:1/4;max-width:35vh}
+.tv #hint{grid-column:1/-1}
+.tv #show{font-size:1.8vw}
+.tv[data-app=photos] article{z-index:2}
+.tv[data-app=photos] #home{z-index:3}
+.tv[data-app=photos] article:has(#picture:not([hidden])){background:#060910}

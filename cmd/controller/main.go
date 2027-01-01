@@ -2,12 +2,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/liesstv/sofahelm/internal/lab"
 	"github.com/liesstv/sofahelm/internal/remote"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -20,6 +24,27 @@ func main() {
 	l := lab.StartUnpaired(context.Background())
 	defer l.Close()
 	app := remote.New(l, origin)
+	if model := os.Getenv("SOFAHELM_MODEL"); model != "" {
+		python := os.Getenv("SOFAHELM_PYTHON")
+		if python == "" {
+			python = "python3"
+		}
+		script := os.Getenv("SOFAHELM_WORKER")
+		if script == "" {
+			script = "workers/whisper.py"
+		}
+		for _, path := range []string{model, script} {
+			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+				panic("missing speech resource")
+			}
+		}
+		app.Transcribe = func(ctx context.Context, lang string, pcm []byte) (string, error) {
+			cmd := exec.CommandContext(ctx, python, "-I", script, model, lang)
+			cmd.Stdin = bytes.NewReader(pcm)
+			data, err := cmd.Output()
+			return strings.TrimSpace(string(data)), err
+		}
+	}
 	fmt.Println("Open", origin)
 	fmt.Println("Temporary login", app.Password)
 	fmt.Println("Living room", app.Codes["living"])

@@ -36,3 +36,8 @@ Use unique synthetic markers for typed text, dictated text and audio. Assert zer
 - FR-008 Require a signed-in browser, same-origin writes and expiring sessions. Sign-out invalidates access. Broadcast state changes without input contents.
 - FR-009 Pair each simulated TV via a distinct expiring single-use code from the local console. Keep unpaired rooms unavailable.
 - FR-010 Render a local QR image for the active search field. Decode it independently and submit from a second browser context. Erase the URL fragment before login and never grant access from a scan alone.
+
+### Speech milestone
+FR-011 A signed-in editor explicitly starts English or Spanish dictation. Stop releases the mic before local inference. Only the editor receives the editable result. Send remains a separate gesture. Reject stale leases, unsupported languages, overlong audio and concurrent work. Cancel capture and discard results on navigation, session loss or target change. Never start the microphone from a remote command.
+
+FR-012 In the desktop simulation, a separate TV window must reflect the selected room's state, support arrow keys, Select, Home and Back, preserve focus on return, and show a local picture without uploading it. The TV session alone selects the file. Other sessions must never receive its name or bytes.
