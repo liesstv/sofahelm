@@ -70,3 +70,26 @@ and offer sign-in again. Never copy passwords or phone browser cookies to the TV
 6. After a member watches on a shared account, a guest launch selects Guest.
    Missing, renamed or duplicate profiles lead to a picker or safe fallback.
    Test both direct launch and a deep link from search.
+
+## P2 · Visiting kids
+
+Offer **Kids** inside **Continue as guest**. No child account, name, date of
+birth or permanent household membership is needed. The adult host can start
+a visit from the phone. Keep the regular home screen unchanged between visits.
+
+Lead with large artwork for **Cartoons**, **Family movies** and **Games** from
+host-approved collections. Prefer actual titles over app logos when available.
+Show an in-visit Continue Watching row only. Never include general household
+Recent, unrestricted search, private photos or adult profile shortcuts.
+
+Launch shared services only through a confirmed kids viewer. If verification
+fails, stay in Kids and offer a different approved collection. Do not fall back
+to the general Guest viewer or an unrestricted picker. The host can end the
+visit from the adult remote. Clear visit history and return to the normal
+guest landing page. Do not persist a child identity. Explain that providers
+may retain their own viewing history and enforce their own parental controls.
+
+Acceptance test: start a visit without adding a household member. Simulate a
+missing kids viewer, reconnect the phone and try an adult deep link. Verify
+the visit stays on approved content. End the visit and confirm the next guest
+sees neither its recent titles nor a persistent child account.
