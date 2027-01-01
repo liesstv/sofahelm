@@ -2,6 +2,7 @@
 import asyncio
 import photos
 import hmac
+import os
 import json
 import secrets
 import time
@@ -12,7 +13,22 @@ secret = Path("/etc/sofahelm.key").read_text().strip()
 assert len(secret) >= 40
 socket = None
 ticket = None
-sessions = {}
+session_file = Path(os.environ["RUNTIME_DIRECTORY"]) / "pairs" if __name__ == "__main__" and "RUNTIME_DIRECTORY" in os.environ else None
+sessions = json.loads(session_file.read_text()) if session_file and session_file.exists() else {}
+
+
+def session_id(key):
+    return hmac.digest(secret.encode(), key.encode(), "sha256").hex()
+
+
+def remember(key):
+    sessions[session_id(key)] = time.monotonic() + 8 * 3600
+    if session_file:
+        tmp = session_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sessions))
+        tmp.replace(session_file)
+
+
 pending = {}
 routes = web.RouteTableDef()
 
@@ -22,16 +38,39 @@ def auth(request, key):
                                ("Bearer " + key).encode())
 
 
+last_seen = time.monotonic() if sessions else 0
+missing = not bool(sessions)
+
+
+def phone_missing():
+    now = time.monotonic()
+    return not any(exp > now for exp in sessions.values()) or now - last_seen > 90
+
+
+async def presence(ws):
+    global missing
+    absent = phone_missing()
+    if absent != missing and ws is socket and not ws.closed:
+        missing = absent
+        await ws.send_json({"missing": missing})
+
+
 async def rotate(ws):
-    global ticket
+    global ticket, missing
     ticket = (secrets.token_urlsafe(32), time.monotonic() + 120)
-    await ws.send_json({"qr": ticket[0]})
+    missing = phone_missing()
+    await ws.send_json({"qr": ticket[0], "missing": missing})
 
 
 async def refresh(ws):
     while True:
-        await asyncio.sleep(110)
-        await rotate(ws)
+        await asyncio.sleep(5)
+        if ws is not socket:
+            return
+        if ticket and ticket[1] <= time.monotonic() + 10:
+            await rotate(ws)
+        else:
+            await presence(ws)
 
 
 @routes.get("/frame")
@@ -65,7 +104,7 @@ async def agent(request):
                 data = msg.json()
                 future = pending.get(data.get("id"))
                 if future and not future.done():
-                    future.set_result(data.get("ok") is True)
+                    future.set_result(data.get("ok"))
     finally:
         task.cancel()
         if socket is ws:
@@ -83,30 +122,38 @@ async def index(request):
 
 @routes.post("/pair")
 async def pair(request):
-    global ticket
+    global ticket, missing
     if socket is None or not ticket or ticket[1] <= time.monotonic() or not auth(request, ticket[0]):
         raise web.HTTPForbidden()
     ticket = None
     key = secrets.token_urlsafe(32)
     while len(sessions) >= 8:
         sessions.pop(next(iter(sessions)))
-    sessions[key] = time.monotonic() + 8 * 3600
+    global last_seen
+    last_seen = time.monotonic()
+    remember(key)
     await rotate(socket)
     return web.json_response({"key": key}, headers={"Cache-Control": "no-store"})
 
 
 @routes.post("/control")
 async def control(request):
-    if not any(exp > time.monotonic() and auth(request, key) for key, exp in sessions.items()):
+    bearer = request.headers.get("Authorization", "")
+    if not bearer.startswith("Bearer ") or sessions.get(session_id(bearer[7:]), 0) <= time.monotonic():
         raise web.HTTPForbidden()
+    global last_seen
+    last_seen = time.monotonic()
     if socket is None or socket.closed or len(pending) >= 8:
         raise web.HTTPServiceUnavailable()
+    await presence(socket)
     body = await request.json()
     if not isinstance(body, dict):
         raise web.HTTPBadRequest()
     action = body.get("action")
     text = body.get("text", "")
-    if action not in ("Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
+    if action == "Heartbeat":
+        return web.Response(status=204)
+    if action not in ("Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
                       "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
@@ -123,7 +170,10 @@ async def control(request):
     pending[uid] = future = asyncio.get_running_loop().create_future()
     try:
         await socket.send_json(dict(id=uid, action=action, text=text))
-        if not await asyncio.wait_for(future, 15):
+        result = await asyncio.wait_for(future, 18)
+        if isinstance(result, dict) and action in ("Recent", "JellyfinRecent", "JellyfinSearch"):
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
+        if result is not True:
             raise web.HTTPConflict()
     except (TimeoutError, ConnectionError):
         raise web.HTTPServiceUnavailable()

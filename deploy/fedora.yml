@@ -73,6 +73,11 @@
         src: immich_notice.py
         dest: /usr/local/lib/sofahelm/immich_notice.py
         mode: '0644'
+    - name: Install room history
+      ansible.builtin.copy:
+        src: recent.py
+        dest: /usr/local/lib/sofahelm/recent.py
+        mode: "0644"
     - name: Install photo frame
       ansible.builtin.copy:
         src: frame.py
@@ -100,12 +105,39 @@
         mode: '0600'
         create: true
         block: |
+          user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
           user_pref("toolkit.startup.max_resumed_crashes", -1);
           user_pref("browser.sessionstore.resume_from_crash", false);
           user_pref("browser.shell.checkDefaultBrowser", false);
           user_pref("permissions.default.desktop-notification", 2);
           user_pref("layout.css.devPixelsPerPx", "{{ sofahelm_browser_scale | default('1.5') }}");
       when: sofahelm_firefox_profile is defined
+    - name: Create dedicated TV browser style directory
+      ansible.builtin.file:
+        path: "/home/sofahelm/.config/mozilla/firefox/{{ sofahelm_firefox_profile }}/chrome"
+        owner: sofahelm
+        group: sofahelm
+        mode: '0700'
+        state: directory
+      when: sofahelm_firefox_profile is defined
+    - name: Make tile focus visible from the couch
+      ansible.builtin.blockinfile:
+        path: "/home/sofahelm/.config/mozilla/firefox/{{ sofahelm_firefox_profile }}/chrome/userContent.css"
+        marker: "/* {mark} SofaHelm TV focus */"
+        owner: sofahelm
+        group: sofahelm
+        mode: '0600'
+        create: true
+        block: |
+          @-moz-document domain("viki.com"), domain("{{ sofahelm_sites.Jellyfin | urlsplit('hostname') }}") {
+            a:focus, .detailButton:focus, .cardImageContainer:focus, .card:focus-within {
+              outline: 5px solid #84ffe0 !important;
+              outline-offset: -6px !important;
+              box-shadow: inset 0 0 0 9px #092329 !important;
+              scroll-margin: 90px 35px !important;
+            }
+          }
+      when: sofahelm_firefox_profile is defined and sofahelm_sites.Jellyfin is defined
     - name: Supervise the launcher during graphical sessions
       ansible.builtin.copy:
         dest: /etc/systemd/user/sofahelm.service
@@ -116,6 +148,7 @@
           PartOf=graphical-session.target
           ConditionUser=sofahelm
           [Service]
+          Environment=SOFAHELM_MIRROR={{ (sofahelm_mirror | default(false) | bool) | ternary("1", "0") }}
           ExecStart=/usr/local/lib/sofahelm/endpoint.py
           Restart=on-failure
           RestartSec=3

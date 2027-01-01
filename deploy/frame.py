@@ -19,6 +19,7 @@ class Frame(Gtk.Overlay):
         self.open_apps = open_apps
         self.mode = "Default"
         self.paused = self.busy = False
+        self.pending_step = None
         self.active = False
         self.history = []
         self.index = -1
@@ -59,6 +60,7 @@ class Frame(Gtk.Overlay):
 
     def advance(self, step):
         if self.busy:
+            self.pending_step = step
             return
         self.due = time.monotonic() + 30
         if self.history and (step < 0 or self.index < len(self.history)-1):
@@ -105,6 +107,9 @@ class Frame(Gtk.Overlay):
             self.history = self.history[-4:] + [result]
             self.index = len(self.history)-1
             self.display()
+        step, self.pending_step = self.pending_step, None
+        if step and mode == self.mode and self.active:
+            self.advance(step)
         return False
 
     def display(self):

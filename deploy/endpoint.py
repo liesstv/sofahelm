@@ -23,6 +23,9 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gtk, GLib, Gdk, GdkPixbuf, Gio
 
 from frame import Frame
+import recent
+import re
+from urllib.parse import urlsplit
 
 runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 token = secrets.token_urlsafe(32)
@@ -77,10 +80,101 @@ def watch_target(cards, key, height):
     return min((c for c in peers if abs(c[2]-top) < 30), key=lambda c: abs(c[1]-x))
 
 
+card_cache = []
+cache_time = 0.0
+
+
+def browser_cards(window):
+    """Skip whole offscreen shelves, including their hidden preview controls."""
+    import time
+    global card_cache, cache_time
+    jelly = current_app == "Jellyfin"
+    if card_cache and time.monotonic() - cache_time < 20:
+        try:
+            updated = []
+            for obj, *_ in card_cache:
+                box = obj.get_extents(Atspi.CoordType.WINDOW)
+                if box.width > 0:
+                    updated.append((obj, box.x + box.width/2, box.y,
+                                    obj.get_state_set().contains(Atspi.StateType.FOCUSED), box.height))
+            if any(c[3] for c in updated):
+                cache_time = time.monotonic()
+                return updated
+        except GLib.Error:
+            pass
+    cards = []
+    scanned = 0
+    def visit(node, page=False):
+        nonlocal scanned
+        if not node or scanned >= 1400:
+            return
+        scanned += 1
+        role = node.get_role_name()
+        if role == "document web":
+            if not node.get_state_set().contains(Atspi.StateType.SHOWING):
+                return
+            page = True
+        if page:
+            if jelly and role == "image":
+                box = node.get_extents(Atspi.CoordType.WINDOW)
+                if (box.width > 100 and box.height > 90 and -500 < box.x < 2500
+                        and -650 < box.y < 1650 and "cardImageContainer" in node.get_attributes().get("class", "")):
+                    cards.append((node, box.x + box.width/2, box.y,
+                                  node.get_state_set().contains(Atspi.StateType.FOCUSED), box.height))
+                return
+            if jelly and role == "button" and node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                if "detailButton" in node.get_attributes().get("class", "").split():
+                    cards.clear()
+                    scanned = 1400
+                    return
+            if role in ("button", "image", "paragraph", "heading", "text", "static"):
+                return
+            if not jelly and role == "entry" and node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                cards.clear()
+                scanned = 1400
+                return
+            if role in ("section", "link"):
+                box = node.get_extents(Atspi.CoordType.WINDOW)
+                if role == "link":
+                    if not jelly and 140 <= box.width < 1450 and 100 <= box.height < 900 and -600 < box.x < 2600:
+                        cards.append((node, box.x + box.width/2, box.y,
+                                      node.get_state_set().contains(Atspi.StateType.FOCUSED), box.height))
+                    return
+                if box.height > 0 and box.width > 0 and (box.y + box.height < -250 or box.y > 1550 or
+                                   box.x > 2600 or box.x + box.width < -250):
+                    return
+        for child in node:
+            if scanned >= 1400:
+                return
+            visit(child, page)
+    visit(window)
+    card_cache = cards
+    cache_time = time.monotonic()
+    return cards
+
+
 def navigate(frame, key):
     """Choose a visible target in the requested direction within the active page."""
     if key not in ("Left", "Right", "Up", "Down"):
         return False
+    if current_app in ("Viki", "Jellyfin"):
+        grid = browser_cards(frame)
+        if grid:
+            if not any(c[3] for c in grid):
+                grid = [c for c in grid if 0 < c[1] < 1920 and 0 <= c[2] < 1550]
+            dest = watch_target(grid, key, 1550)
+            if dest and dest[3] and key in ("Right", "Down", "Left") and card_cache:
+                # A scroll can reveal cards outside the cached viewport.
+                card_cache.clear()
+                grid = browser_cards(frame)
+                dest = watch_target(grid, key, 1550)
+            if dest:
+                obj, _, top, focused, h = dest
+                if not focused:
+                    obj.grab_focus()
+                if top < 84 or top+h > 1080:
+                    obj.scroll_to(Atspi.ScrollType.ANYWHERE)
+                return True
     state = Atspi.StateType
     targets = []
     scanned = 0
@@ -90,7 +184,7 @@ def navigate(frame, key):
     limit = 5000 if watch else 620
 
     def walk(node, page=False, row=False):
-        nonlocal scanned
+        nonlocal scanned, width, height
         if node is None or scanned >= limit:
             return
         scanned += 1
@@ -99,6 +193,12 @@ def navigate(frame, key):
             if not node.get_state_set().contains(state.SHOWING):
                 return
             page = True
+            # Scaled Chromium reports the frame in logical units and links
+            # in document pixels. Measure in the links' coordinate space.
+            if watch:
+                viewport = node.get_extents(Atspi.CoordType.WINDOW)
+                if viewport.width > 0 and viewport.height > 0:
+                    width, height = viewport.width, viewport.height
         if page and role == "landmark" and "carousel-row" in node.get_attributes().get("class", "").split():
             box = node.get_extents(Atspi.CoordType.WINDOW)
             if box.y < -box.height - 250 or box.y > height + 250:
@@ -303,6 +403,125 @@ def frame_key(name):
     return True
 
 
+def active_browser():
+    # Chromium creates its own app scope. Check the live MainPID before
+    # trusting that window, without granting access to unrelated browsers.
+    main_pid = subprocess.run(
+        ["systemctl", "--user", "show", "--value", "-p", "MainPID", "sofahelm-player.service"],
+        capture_output=True, text=True, timeout=2).stdout.strip()
+
+    def owns(pid):
+        if pid > 0 and str(pid) == main_pid:
+            return True
+        try:
+            return pathlib.Path(f"/proc/{pid}/cgroup").read_text().strip().endswith("/sofahelm-player.service")
+        except OSError:
+            return False
+
+    return next((w for app in Atspi.get_desktop(0) if owns(app.get_process_id())
+                  for w in app if w.get_state_set().contains(Atspi.StateType.ACTIVE)), None)
+
+
+def jelly_play(window, check_only=False, focus=False):
+    """Activate the primary details action only when no other control owns focus."""
+    for doc in recent.descendants(window, [260]):
+        if doc.get_role_name() != "document web" or not doc.get_state_set().contains(Atspi.StateType.SHOWING):
+            continue
+        attrs = doc.get_document_attributes()
+        if urlsplit(attrs.get("DocURL") or attrs.get("URI", ""))[:2] != urlsplit(sites["Jellyfin"])[:2]:
+            continue
+        primary = None
+        for node in recent.descendants(doc, [290]):
+            role = node.get_role_name()
+            if role in ("dialog", "alert dialog") and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                return False
+            if role in ("button", "entry", "link", "image"):
+                flags = node.get_state_set()
+                classes = node.get_attributes().get("class", "").split()
+                if role == "button" and "btnPlay" in classes and "detailButton" in classes and flags.contains(Atspi.StateType.SHOWING):
+                    primary = node
+                elif flags.contains(Atspi.StateType.FOCUSED):
+                    return False
+        if primary and focus:
+            return primary.grab_focus()
+        return bool(primary and (check_only or primary.do_action(0)))
+    return False
+
+
+def focus_details(generation, attempts=10):
+    if not player or generation != command_number or current_app != "Jellyfin":
+        return False
+    try:
+        browser = active_browser()
+        if browser and jelly_play(browser, focus=True):
+            return False
+    except GLib.Error:
+        pass
+    if attempts > 1:
+        GLib.timeout_add(300, focus_details, generation, attempts-1)
+    return False
+
+
+def viki_play(window, select):
+    for doc in recent.descendants(window, [300]):
+        if doc.get_role_name() != "document web" or not doc.get_state_set().contains(Atspi.StateType.SHOWING):
+            continue
+        attrs = doc.get_document_attributes()
+        url = urlsplit(attrs.get("DocURL") or attrs.get("URI", ""))
+        if url.scheme != "https" or url.hostname not in ("www.viki.com", "viki.com"):
+            continue
+        primary = None
+        for node in recent.descendants(doc, [550]):
+            role = node.get_role_name()
+            if role == "dialog" and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                return False
+            if role not in ("button", "entry", "link"):
+                continue
+            focused = node.get_state_set().contains(Atspi.StateType.FOCUSED)
+            if focused and role == "entry":
+                return False
+            if focused and role == "link":
+                link = node.get_hyperlink()
+                if select or (link and "/videos/" in link.get_uri(0)):
+                    return node.do_action(0)
+            if role != "button":
+                continue
+            label = (node.get_name() or "").strip().casefold()
+            if focused and select:
+                return node.do_action(0)
+            if any(word in label for word in ("trailer", "preview", "watchlist", "playlist")):
+                continue
+            if label.startswith(("play", "resume", "continue watching", "watch now", "watch episode", "pause")):
+                rect = node.get_extents(Atspi.CoordType.WINDOW)
+                if rect.width > 150 and rect.height > 30:
+                    primary = node
+                elif "/videos/" in url.path and label in ("play", "pause"):
+                    return node.do_action(0)
+        if primary:
+            primary.scroll_to(Atspi.ScrollType.ANYWHERE)
+            return primary.do_action(0)
+    return False
+
+
+def watch_select(window, select):
+    """Prefer the focused grid link or the visible Video.js play control."""
+    in_player = False
+    for node in recent.descendants(window, [600]):
+        role = node.get_role_name()
+        if role in ("entry", "link", "button") and node.get_state_set().contains(Atspi.StateType.FOCUSED):
+            if role == "link":
+                return select and node.do_action(0)
+            if not in_player:
+                return False
+        if role == "landmark" and "video-js" in node.get_attributes().get("class", "").split():
+            in_player = True
+        if in_player and role == "button":
+            classes = node.get_attributes().get("class", "").split()
+            if ("vjs-big-play-button" in classes or "vjs-play-control" in classes) and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                return node.do_action(0)
+    return False
+
+
 def press(name, text):
     global profile_mode, command_number
     if name != "Move":
@@ -324,24 +543,21 @@ def press(name, text):
             return False
         return True
 
-    # Chromium creates its own app scope. Check the live MainPID before
-    # trusting that window, without granting access to unrelated browsers.
-    main_pid = subprocess.run(
-        ["systemctl", "--user", "show", "--value", "-p", "MainPID", "sofahelm-player.service"],
-        capture_output=True, text=True, timeout=2).stdout.strip()
-
-    def owns(pid):
-        if pid > 0 and str(pid) == main_pid:
-            return True
-        try:
-            return pathlib.Path(f"/proc/{pid}/cgroup").read_text().strip().endswith("/sofahelm-player.service")
-        except OSError:
-            return False
-
-    browser_window = next((w for app in Atspi.get_desktop(0) if owns(app.get_process_id())
-                  for w in app if w.get_state_set().contains(Atspi.StateType.ACTIVE)), None)
+    browser_window = active_browser()
     if browser_window is None:
         return False
+    if name in ("Select", "Click", "Back", "Escape"):
+        card_cache.clear()
+    if name in ("Select", "PlayPause"):
+        if current_app == "Jellyfin" and jelly_play(browser_window):
+            return True
+        if current_app == "Viki" and viki_play(browser_window, name == "Select"):
+            return True
+        if watch and watch_select(browser_window, name == "Select"):
+            return True
+        if name == "PlayPause" and current_app in ("Viki", "Jellyfin", "Watch"):
+            # A media key cannot page down an unfocused web document.
+            return send_input("MediaToggle")
     if name == "Select" and netflix:
         play, tile = netflix_target(browser_window, include_tile=True)
         if play:
@@ -358,6 +574,8 @@ def press(name, text):
         name = "Previous" if name == "Left" else "Next"
     if name in ("Select", "Click"):
         profile_mode = False
+        if current_app == "Jellyfin":
+            GLib.timeout_add(350, focus_details, command_number)
     return send_input(name, text)
 
 
@@ -372,9 +590,9 @@ def send_input(name, text=""):
     path = call("/org/gnome/Mutter/RemoteDesktop", "CreateSession")[0]
     try:
         call(path, "Start")
-        if name in ("Mute", "VolumeDown", "VolumeUp"):
+        if name in ("Mute", "VolumeDown", "VolumeUp", "MediaToggle"):
             # Route through GNOME so the shell owns the fullscreen volume OSD.
-            code = {"Mute": 113, "VolumeDown": 114, "VolumeUp": 115}[name]
+            code = {"Mute": 113, "VolumeDown": 114, "VolumeUp": 115, "MediaToggle": 164}[name]
             for state in (True, False):
                 call(path, "NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, state)))
         elif name == "Move":
@@ -395,7 +613,64 @@ def send_input(name, text=""):
     return True
 
 
-def dispatch(name, text=""):
+current_app = ""
+current_origin = ""
+last_media = None
+search_choices = {}
+
+
+def monitor():
+    global last_media
+    if player and current_app in ("Netflix", "Viki", "Watch"):
+        try:
+            media = recent.playing(current_app, current_origin)
+            if media and media != last_media:
+                recent.remember(current_app, *media)
+                last_media = media
+        except (GLib.Error, OSError, ValueError):
+            pass
+    return True
+
+
+def jelly_poll(generation, attempts, search=False, resume="", finish=None):
+    if generation != command_number or not player:
+        if finish:
+            finish(False)
+        return False
+    try:
+        cards = recent.jelly_cards(active_browser(), sites["Jellyfin"], search)
+        if cards:
+            if search:
+                search_choices.clear()
+                for title, _, link in cards:
+                    search_choices[secrets.token_hex(12)] = (title, link)
+                finish({"items": [dict(app="Jellyfin", title=v[0], id=k) for k,v in search_choices.items()]})
+            elif resume:
+                play = next((p for t,p,_ in cards if t == resume), None)
+                if play:
+                    finish(bool(play.do_action(0)))
+                elif attempts > 1:
+                    GLib.timeout_add(600, jelly_poll, generation, attempts-1, search, resume, finish)
+                else:
+                    finish(False)
+            else:
+                for title, _, _ in reversed(cards):
+                    recent.remember("Jellyfin", title)
+                if finish:
+                    finish(recent.listing())
+            return False
+    except (GLib.Error, OSError, ValueError):
+        pass
+    if attempts > 1:
+        GLib.timeout_add(600, jelly_poll, generation, attempts-1, search, resume, finish)
+    elif finish:
+        finish(False if resume else {"items": [], "empty": True})
+    return False
+
+
+def dispatch(name, text="", route="", finish=None, resume=""):
+    global current_app, current_origin, last_media
+    card_cache.clear()
     global player, profile_mode, netflix, command_number, watch
     command_number += 1
     if name in ("Home", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"):
@@ -409,12 +684,20 @@ def dispatch(name, text=""):
     elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
         name = name.removeprefix("Switch")
         url = {"Netflix": "https://www.netflix.com/browse", "Viki": "https://www.viki.com/", **sites}.get(name)
+        search_choices.clear()
+        current_app = {"Search":"Viki", "NetflixSearch":"Netflix", "JellyfinSearch":"Jellyfin"}.get(name, name)
+        last_media = None
+        if route:
+            origin = urlsplit(url)
+            url = origin.scheme + "://" + origin.netloc + route
         if name == "JellyfinSearch":
+            text = re.sub(r"(?i)\bman\s+kind\b", "mankind", text)
             url = sites["Jellyfin"].rstrip("/") + "/web/#/search.html?" + urlencode({"query": text}, quote_via=quote)
         if name == "NetflixSearch":
             url = "https://www.netflix.com/search?" + urlencode({"q": text})
         if name == "Search":
             url = "https://www.viki.com/search?" + urlencode({"q": text})
+        current_origin = url
         stop_player()
         frame.active = False
         watch = name == "Watch"
@@ -433,10 +716,12 @@ def dispatch(name, text=""):
                        "--ozone-platform=wayland", "--kiosk", url]
         subprocess.run(["systemd-run", "--user", "--quiet", "--collect",
                         "--unit=sofahelm-player", "--service-type=exec",
-                        "--property=PartOf=sofahelm.service", "--property=ExitType=cgroup",
+                        "--property=BindsTo=sofahelm.service", "--property=After=sofahelm.service", "--property=ExitType=cgroup",
                         "--description=SofaHelm browser", "--property=KillMode=mixed", "--property=TimeoutStopSec=8", "--property=StandardOutput=null",
                         "--property=StandardError=null", *properties, *browser], check=True, timeout=4)
         player = True
+        if name in ("Jellyfin", "JellyfinSearch"):
+            GLib.timeout_add(1500, jelly_poll, command_number, 15, name == "JellyfinSearch", resume, finish)
         if name == "Photos":
             watcher = subprocess.Popen(["/usr/bin/python3", str(pathlib.Path(__file__).with_name("immich_notice.py"))])
             threading.Thread(target=watcher.wait, daemon=True).start()
@@ -480,6 +765,38 @@ document.querySelector('main').append(b)}</script>""")
         self.end_headers()
 
 
+recovery = None
+absent = False
+
+
+def recovery_check():
+    global recovery
+    texture = frame.qr.get_paintable()
+    if not absent or not texture or not player or window.is_active():
+        if recovery:
+            recovery.destroy()
+            recovery = None
+    elif recovery is None:
+        recovery = Gtk.Window(application=window.get_application(), decorated=False,
+                              title="Pair a phone", resizable=False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                      margin_top=18, margin_bottom=18, margin_start=18, margin_end=18)
+        box.append(Gtk.Image(paintable=texture, pixel_size=280))
+        box.append(Gtk.Label(label="Scan to reconnect your phone"))
+        recovery.set_child(box)
+        recovery.present()
+    else:
+        recovery.get_child().get_first_child().set_from_paintable(texture)
+    return True
+
+
+def set_absent(value):
+    global absent
+    absent = value
+    recovery_check()
+    return False
+
+
 def show_code(code):
     if not code:
         frame.qr.clear()
@@ -510,22 +827,52 @@ async def run_agent():
                     delay = 1
                     async for msg in ws:
                         data = msg.json()
-                        if "qr" in data:
-                            GLib.idle_add(show_code, data["qr"])
+                        if "qr" in data or "missing" in data:
+                            if "qr" in data:
+                                GLib.idle_add(show_code, data["qr"])
+                            GLib.idle_add(set_absent, data.get("missing", False))
                             continue
                         loop = asyncio.get_running_loop()
                         done = loop.create_future()
 
                         def handle(event=data, result=done):
                             ok = False
+                            deferred = False
+                            def finish(value):
+                                loop.call_soon_threadsafe(result.set_result, value)
                             try:
+                                action = event["action"]
+                                text = event.get("text", "")
+                                if action == "Recent":
+                                    ok = recent.listing()
+                                    return False
+                                if action in ("JellyfinRecent", "JellyfinSearch"):
+                                    dispatch("Jellyfin" if action == "JellyfinRecent" else action, text, finish=finish)
+                                    deferred = True
+                                    return False
+                                if action == "Resume":
+                                    if text in search_choices and current_app == "Jellyfin" and player:
+                                        ok = bool(search_choices[text][1].do_action(0))
+                                        if ok:
+                                            GLib.timeout_add(350, focus_details, command_number)
+                                        return False
+                                    item = next((i for i in recent.items if i["id"] == text), None)
+                                    if item:
+                                        if item["app"] == "Jellyfin":
+                                            dispatch("Jellyfin", finish=finish, resume=item["title"])
+                                            deferred = True
+                                        else:
+                                            dispatch(item["app"], route=item["route"])
+                                            ok = True
+                                    return False
                                 if event["action"] in KEYS or event["action"] in ("Move", "Click", "Type"):
                                     ok = press(event["action"], event.get("text", ""))
                                 elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"]:
                                     dispatch(event["action"], event.get("text", ""))
                                     ok = True
                             finally:
-                                loop.call_soon_threadsafe(result.set_result, ok)
+                                if not deferred:
+                                    finish(ok)
                             return False
 
                         GLib.idle_add(handle)
@@ -552,6 +899,7 @@ def activate(app):
         button = Gtk.Button(label={"Photos": "Immich", "VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
         button.set_size_request(310 if columns == 3 else 364, 154 if index < 6 else 112)
         button.connect("clicked", lambda _, n=name: dispatch(n))
+        button.add_css_class("tile-" + name)
         buttons.append(button)
         grid.attach(button, index % columns, index // columns, 1, 1)
     window.connect("close-request", lambda *_: True)
@@ -568,6 +916,8 @@ def activate(app):
         phone.append(picture)
         phone.append(caption)
         row.append(phone)
+        GLib.timeout_add_seconds(3, recovery_check)
+        GLib.timeout_add_seconds(5, monitor)
         threading.Thread(target=lambda: asyncio.run(run_agent()), daemon=True).start()
     launcher = row
     frame = Frame(sites.get("Hub"), lambda: show_home(False))
@@ -599,6 +949,13 @@ def activate(app):
         .clock label:last-child {font-size: 19px; color: #a9ecdb;}
         button {background: #203747; color: #effbf9; font-weight: bold; border-radius: 24px;}
         button label {font-size: 36px;}
+        .tile-Netflix {background: #432735;}
+        .tile-Viki {background: #19374f;}
+        .tile-Jellyfin {background: #34294f;}
+        .tile-Watch {background: #194044;}
+        .tile-Photos {background: #46332c;}
+        .tile-Mute, .tile-VolumeDown, .tile-VolumeUp {background: #152632;}
+        .tile-Mute label, .tile-VolumeDown label, .tile-VolumeUp label {font-size: 29px;}
         button:focus {background: #82f2cd; color: #092520; outline: 6px solid #24ae92; outline-offset: 3px;}
     """)
     Gtk.StyleContext.add_provider_for_display(window.get_display(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)

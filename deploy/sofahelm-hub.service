@@ -3,6 +3,10 @@ Description=SofaHelm room controller
 After=network-online.target
 [Service]
 User=sofahelm
+RuntimeDirectory=sofahelm-hub
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+UMask=0077
 ExecStart=/usr/bin/python3 /opt/sofahelm/hub.py
 Restart=always
 RestartSec=3

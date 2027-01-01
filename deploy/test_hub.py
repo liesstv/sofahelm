@@ -28,6 +28,10 @@ class TestHub(AioHTTPTestCase):
         self.assertEqual(claim.status, 200)
         key = (await claim.json())["key"]
         self.assertNotEqual(code, (await ws.receive_json())["qr"])
+        self.assertFalse(hub.phone_missing())
+        with patch.object(hub.time, "monotonic", return_value=hub.last_seen + 91):
+            self.assertTrue(hub.phone_missing())
+        self.assertEqual((await self.client.post("/control", headers=header(key), json={"action":"Heartbeat"})).status, 204)
         self.assertEqual((await self.client.post("/pair", headers=header(code))).status, 403)
         self.assertEqual((await self.client.post("/control")).status, 403)
         self.assertEqual((await self.client.post("/control", headers=header(key),
@@ -43,6 +47,15 @@ class TestHub(AioHTTPTestCase):
         self.assertEqual(event["action"], "Home")
         await ws.send_json({"id": event["id"], "ok": True})
         self.assertEqual((await request).status, 204)
+        self.assertNotIn(key, hub.sessions)
+        request = asyncio.ensure_future(self.client.post("/control", headers=header(key),
+                                                        json={"action": "Recent"}))
+        event = await asyncio.wait_for(ws.receive_json(), 2)
+        self.assertEqual(event["action"], "Recent")
+        await ws.send_json({"id": event["id"], "ok": {"items": []}})
+        reply = await request
+        self.assertEqual(reply.headers["Cache-Control"], "no-store")
+        self.assertEqual(await reply.json(), {"items": []})
         await ws.close()
 
 

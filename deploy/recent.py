@@ -1,0 +1,166 @@
+"""Room-local playback history. Never accept a URL from the remote."""
+
+import json
+from pathlib import Path
+import re
+import secrets
+from urllib.parse import urlsplit
+
+from gi.repository import Atspi, Gio, GLib
+
+path = Path.home() / ".local/state/sofahelm/recent.json"
+try:
+    items = json.loads(path.read_text())
+except (OSError, ValueError):
+    items = []
+
+
+def remember(app, title, route=""):
+    title = " ".join(title.split())[:150]
+    if not title:
+        return
+    previous = next(
+        (
+            i
+            for i in items
+            if i["app"] == app
+            and (i["route"] == route if route else i["title"] == title)
+        ),
+        None,
+    )
+    if previous:
+        items.remove(previous)
+    items.insert(
+        0,
+        dict(
+            app=app,
+            title=title,
+            route=route,
+            id=previous["id"] if previous else secrets.token_hex(12),
+        ),
+    )
+    del items[30:]
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(items))
+    tmp.chmod(0o600)
+    tmp.replace(path)
+
+
+def listing():
+    return {"items": [{k: i[k] for k in ("app", "title", "id")} for i in items]}
+
+
+def route_for(app, origin, uri):
+    url = urlsplit(uri)
+    if urlsplit(origin)[:2] != url[:2] or url.scheme != "https":
+        return ""
+    patterns = {
+        "Netflix": r"/watch/\d+",
+        "Viki": r"/(?:[a-z]{2}/)?videos/[\w-]+",
+        "Watch": r"/[\w./~-]+",
+    }
+    if app == "Watch" and url.path == "/watch":
+        from urllib.parse import parse_qs
+
+        video = parse_qs(url.query).get("v", [""])[0]
+        if re.fullmatch(r"[\w-]+", video):
+            return "/watch?v=" + video
+    if re.fullmatch(patterns.get(app, r"(?!)"), url.path) and not url.path.startswith(
+        "//"
+    ):
+        return url.path
+    return ""
+
+
+def playing(app, origin):
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def call(name, path, interface, method, args=None):
+        return bus.call_sync(
+            name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 500, None
+        ).unpack()[0]
+
+    for name in call(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "ListNames",
+    ):
+        if not name.startswith("org.mpris.MediaPlayer2."):
+            continue
+        props = call(
+            name,
+            "/org/mpris/MediaPlayer2",
+            "org.freedesktop.DBus.Properties",
+            "GetAll",
+            GLib.Variant("(s)", ("org.mpris.MediaPlayer2.Player",)),
+        )
+        if props.get("PlaybackStatus") != "Playing":
+            continue
+        meta = props.get("Metadata", {})
+        route = route_for(app, origin, meta.get("xesam:url", ""))
+        title = meta.get("xesam:title")
+        if route and title:
+            return title, route
+
+
+def descendants(node, budget):
+    if not node or budget[0] <= 0:
+        return
+    budget[0] -= 1
+    yield node
+    for child in node:
+        if budget[0] <= 0:
+            break
+        yield from descendants(child, budget)
+
+
+def jelly_cards(window, origin, search=False):
+    """Read only the visible Jellyfin document and the requested shelf."""
+    if not window:
+        return []
+    for doc in descendants(window, [250]):
+        if doc.get_role_name() != "document web" or not doc.get_state_set().contains(
+            Atspi.StateType.SHOWING
+        ):
+            continue
+        attrs = doc.get_document_attributes()
+        uri = attrs.get("DocURL") or attrs.get("URI", "")
+        if urlsplit(uri)[:2] != urlsplit(origin)[:2]:
+            continue
+        cards = []
+        active = False
+        for node in descendants(doc, [1000]):
+            role = node.get_role_name()
+            if search and role == "entry":
+                active = True
+            if role == "heading" and not search:
+                if active:
+                    break
+                active = "continue watching" in (node.get_name() or "").lower()
+            if not active:
+                continue
+            if (
+                role == "button"
+                and (node.get_name() or "").lower() == "play"
+                and "cardOverlayButton" in node.get_attributes().get("class", "")
+            ):
+                if len(cards) >= 12:
+                    break
+                cards.append([[], node, None])
+            if (
+                cards
+                and role == "link"
+                and "textActionButton" in node.get_attributes().get("class", "")
+            ):
+                name = (node.get_name() or "").strip()
+                if name and len(cards[-1][0]) < 2:
+                    cards[-1][0].append(name)
+                    cards[-1][2] = node
+        return [
+            (" · ".join(names)[:150], play, link)
+            for names, play, link in cards
+            if names
+        ]
+    return []

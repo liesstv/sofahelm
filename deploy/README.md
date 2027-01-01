@@ -73,3 +73,13 @@ The hub serves previews only to the authenticated room agent. Hidden, archived, 
 ### Watch navigation
 
 Watch uses the top edge of each card to identify rows. Left and Right stay in the row. Up and Down choose the closest column in the adjacent row, including offscreen cards. To check navigation, move down across a viewport boundary, reverse direction and confirm focus returns to the same card. Check a short final row and the top navigation links as well.
+
+### Recent and search
+
+Recent lists up to 30 items in the TV account's local state directory. Paired phones share this room history. Jellyfin contributes its English Continue Watching shelf. Refresh from Jellyfin opens it on the TV. Netflix, Viki and Watch contribute new playback when the browser exposes a playing media session with a supported same-site link and title. The provider controls resume position and may require sign-in or profile selection. Private browser exit does not erase room history. Remove the TV account's ~/.local/state/sofahelm/recent.json while the launcher is stopped to clear the list.
+
+Search shows a pending message immediately. Jellyfin results open a details page. Netflix and Viki acknowledge launch only. Existing phone pairings use keyed digests in a private runtime directory for up to eight hours. Restarting the controller preserves them. Stopping it or rebooting the host clears them.
+
+The remote sends a heartbeat every 20 seconds while visible. After 90 seconds without a heartbeat or command, the agent requests a pairing window over the active app. Returning to a valid remote or scanning the QR dismisses the window. A locked phone can trigger recovery. Reload an already open remote after upgrading the phone UI.
+
+Run `python3 tests/pilot_phone.py` from the repository root with Playwright Chromium installed to test search, recent titles and a burst of directional commands against a simulated controller.
