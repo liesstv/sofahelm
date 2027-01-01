@@ -180,5 +180,5 @@ Other members open these apps in temporary sessions. Guests can choose the
 temporary session from the approval dialog.
 
 On the email-only Amazon sign-in page the helper enters a saved address and
-clicks Continue once. Amazon chooses the next authentication step. Complete
+clicks Continue once. If Amazon offers Sign in with a passkey, the helper selects it once. Complete
 any passkey prompt on your device. Never send passwords through TV text input.

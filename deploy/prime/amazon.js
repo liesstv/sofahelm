@@ -18,3 +18,26 @@ if (email && Date.now()<expires && location.origin==='https://www.amazon.com' &&
     }
   }
 }
+
+// Amazon reuses #continue. Match the sign-in action, never passkey enrollment.
+// Only follow this launch's automatic email step. Cancellation stays manual.
+if (email && location.origin==='https://www.amazon.com' && location.pathname==='/ap/signin' &&
+    sessionStorage.getItem('sofaSubmitted')==='1' && !sessionStorage.getItem('sofaPasskey')) {
+  const deadline=Math.min(expires,Date.now()+15000)
+  const stop=()=>clearInterval(timer)
+  const timer=setInterval(()=>{
+    if(Date.now()>=deadline || location.pathname!=='/ap/signin' ||
+       sessionStorage.getItem('sofaPasskey'))return stop()
+    if(document.hidden)return
+    const button=[...document.querySelectorAll('button,input[type=submit],input[type=button],[role=button]')].find(b=>{
+      const label=(b.getAttribute('aria-label')||b.innerText||b.value||'').trim().replace(/\s+/g,' ')
+      return /^sign in with (a )?passkey$/i.test(label) && !b.matches(':disabled,[aria-disabled=true]') &&
+        b.getClientRects().length && getComputedStyle(b).visibility==='visible'
+    })
+    if(!button)return
+    stop()
+    sessionStorage.setItem('sofaPasskey','1')
+    button.click()
+  },250)
+  for(const event of ['pointerdown','keydown','pagehide'])window.addEventListener(event,stop,{once:true,capture:true})
+}
