@@ -167,3 +167,18 @@ QR. Invited phones cannot access the host's pairing key.
 The frame defaults to 306-pixel pairing codes. Photo motion pans wide
 panoramas and gently zooms every third ordinary slide. The photo renderer
 keeps status and pairing overlays stationary.
+
+### Provider accounts
+
+Configure AmazonMusic with https://music.amazon.com/ in sofahelm_sites.
+The phone's Sign-in accounts panel stores one email per signed-in profile
+and provider in the private controller database. Amazon applies to Prime
+Video and Amazon Music. Zitadel applies to Games, Immich, Watch and both
+Jellyfin buttons. Save an empty email for manual input. Changing the hint
+doesn't sign out an existing session or grant access to the owner's browser.
+Other members open these apps in temporary sessions. Guests can choose the
+temporary session from the approval dialog.
+
+On the email-only Amazon sign-in page the helper enters a saved address and
+clicks Continue once. Amazon chooses the next authentication step. Complete
+any passkey prompt on your device. Never send passwords through TV text input.

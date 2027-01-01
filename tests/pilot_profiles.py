@@ -14,6 +14,12 @@ with sync_playwright() as pw:
                 action = route.request.post_data_json["action"]
                 if action == "ApprovalStatus":
                     return route.fulfill(json=dict(member=name, enrolled=bool(name)))
+                if action == "Identifiers":
+                    return route.fulfill(json={"Amazon":"", "Zitadel":"member@example.org"})
+                if action == "SaveIdentifier/Amazon":
+                    return route.fulfill(json={"Amazon":route.request.post_data_json["text"]})
+                if action == "AmazonMusic":
+                    return route.fulfill(status=204,headers={"X-SofaHelm-Entry":"manual"})
                 if action == "Albums":
                     return route.fulfill(json={"albums": {"a"*32: {"name":"Autumn", "artist":"Sample"}}})
                 if action == "KidsCatalog":
@@ -43,6 +49,11 @@ with sync_playwright() as pw:
         assert p.get_by_role("button", name="Prime Video",exact=True).is_visible()
         assert p.get_by_role("button", name="Nebula",exact=True).is_visible()
         if name:
+            p.click("#logins summary")
+            p.wait_for_function("document.querySelector('#emailZitadel').value==='member@example.org'")
+            p.fill("#emailAmazon","test@example.org")
+            p.click('[data-save-email="Amazon"]')
+            p.get_by_text("Saved for your next sign-in.",exact=True).wait_for()
             p.get_by_role("button", name="Music", exact=True).click()
             p.click("#albums")
             p.fill("#albumFilter", "sample")
@@ -51,5 +62,9 @@ with sync_playwright() as pw:
             assert req.value.post_data_json["text"] == "a"*32
             p.click('[data-key="MusicFrame"]')
             assert p.is_visible("#musicTools")
+        else:
+            assert not p.is_visible("#logins")
+            p.get_by_role("button",name="Amazon Music",exact=True).click()
+            p.wait_for_function("document.querySelector('#manualEntry').open")
         p.close()
     browser.close()

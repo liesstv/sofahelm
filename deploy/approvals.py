@@ -4,7 +4,7 @@ import secrets, time
 from aiohttp import web
 import identity
 
-protected = ("Watch", "Photos", "Games", "Lingopie", "Nebula", "Jellyfin", "Music", "Prime")
+protected = ("Watch", "Photos", "Games", "Lingopie", "Nebula", "Jellyfin", "Music", "Prime", "AmazonMusic")
 pending = None
 
 

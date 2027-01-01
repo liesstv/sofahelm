@@ -242,11 +242,23 @@ async def gamepad(request):
     return ws
 
 
-def owner_login(request):
-    owner = identity.profile(request) or {}
-    if owner.get("role") != "owner" or not owner.get("login"):
+def provider_hint(member, app):
+    source = next((k for k,apps in identity.sources.items() if app in apps),None)
+    if not source:
         return None
-    return {"issuer": identity.settings()["issuer"], "login": owner["login"]}
+    email = identity.identifiers(member)[source]
+    if not email:
+        return None
+    if source=="Amazon":
+        return {"amazon":email}
+    return {"issuer":identity.settings()["issuer"],"login":email}
+
+
+def owner_login(request, app="Jellyfin"):
+    owner = identity.profile(request) or {}
+    if owner.get("role") != "owner":
+        return None
+    return provider_hint(owner,app)
 
 
 async def open_saved(selected, request):
@@ -256,7 +268,7 @@ async def open_saved(selected, request):
     for seat in list(seats.values()):
         await seat.close()
     guests.clear()
-    if not await agent_request("OpenSaved", selected, owner_login(request)):
+    if not await agent_request("OpenSaved", selected, owner_login(request,selected)):
         raise web.HTTPConflict()
 
 
@@ -291,7 +303,7 @@ async def surf(request, direction):
         pick=secrets.choice(unseen or pools[source])
         history.append(pick)
         del history[:-30]
-    if not await agent_request("Channel",json.dumps(pick),owner_login(request)):
+    if not await agent_request("Channel",json.dumps(pick),owner_login(request,pick["app"])):
         raise web.HTTPConflict()
     return web.json_response({"title":pick["title"],"app":pick["app"]},headers=identity.headers)
 
@@ -363,6 +375,10 @@ async def control(request):
         if not item:raise web.HTTPForbidden()
         if not await agent_request("KidsOpen",json.dumps([item["app"],item["route"]]),owner_login(request)):raise web.HTTPConflict()
         return web.Response(status=204)
+    if action=="Identifiers":
+        return identity.sign_in_settings(request)
+    if isinstance(action,str) and action.startswith("SaveIdentifier/"):
+        return identity.sign_in_settings(request,action.split("/",1)[1],text)
     if action=="SaveApps":return identity.save_apps(request,text)
     if action=="SignIn":return identity.start(session_id(bearer[7:]))
     if action=="SignOut":return identity.signout(request)
@@ -370,7 +386,18 @@ async def control(request):
     if action in approvals.protected:
         if identity.enrolled(request):
             await open_saved(action,request)
-            return web.Response(status=204)
+            manual=any(action in apps for apps in identity.sources.values()) and not owner_login(request,action)
+            return web.Response(status=204,headers={"X-SofaHelm-Entry":"manual" if manual else "auto"})
+        person=identity.profile(request)
+        if person and any(action in apps for apps in identity.sources.values()):
+            approvals.pending=None
+            for seat in list(seats.values()):
+                await seat.close()
+            guests.clear()
+            hint=provider_hint(person,action)
+            if not await agent_request("OpenTemporary",action,hint):
+                raise web.HTTPConflict()
+            return web.Response(status=204,headers={"X-SofaHelm-Entry":"auto" if hint else "manual"})
         approvals.ask(action)
         return approvals.status(request)
     if action in ("Approve","Deny"):
@@ -381,7 +408,7 @@ async def control(request):
     if action == "InvitePlayer":
         return await game_invite()
     if action not in ("FrameSettings","SaveFrame","Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
-                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchJellyfin", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
+                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchJellyfin", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchAmazonMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
         raise web.HTTPBadRequest()
@@ -393,7 +420,7 @@ async def control(request):
         if not isinstance(delta, list) or len(delta) != 2 or not all(
                 type(v) is int and abs(v) <= 300 for v in delta):
             raise web.HTTPBadRequest()
-    if action in ("Home", "Frame", "Launcher", "Games", "Netflix", "NetflixSearch", "Viki", "Jellyfin", "JellyfinSearch", "Watch", "Photos", "Search", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Sequence", "Shuffle", "Moments", "Resume", "JellyfinRecent"):
+    if action in ("Home", "Frame", "Launcher", "Games", "Netflix", "NetflixSearch", "Viki", "Jellyfin", "JellyfinSearch", "Watch", "Photos", "Search", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchAmazonMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Sequence", "Shuffle", "Moments", "Resume", "JellyfinRecent"):
         approvals.pending=None
         for seat in list(seats.values()):
             await seat.close()

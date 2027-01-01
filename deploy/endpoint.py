@@ -44,7 +44,7 @@ if "Lingopie" in sites:
     actions.insert(6,"Lingopie")
 if "Nebula" in sites:
     actions.insert(7,"Nebula")
-for extra in ("Music","Prime"):
+for extra in ("Music","Prime","AmazonMusic"):
     if extra in sites:
         actions.insert(actions.index("Home"),extra)
 columns = 3 if len(actions)>=9 else 2
@@ -79,6 +79,7 @@ def stop_player():
         subprocess.run(["systemctl", "--user", "stop", "sofahelm-player.service"],
                        timeout=10, stderr=subprocess.DEVNULL)
         player = False
+        (runtime/"sofahelm-amazon"/"amazon.js").unlink(missing_ok=True)
 
 
 def watch_target(cards, key, height):
@@ -810,6 +811,8 @@ def press(name, text):
     browser_window = active_browser()
     if browser_window is None:
         return False
+    if current_app=="AmazonMusic" and name in ("Next","Previous","PlayPause"):
+        return send_input({"Next":"MediaNext","Previous":"MediaPrev","PlayPause":"MediaToggle"}[name])
     if name in ("SeekBack", "SeekForward"):
         if not netflix:
             return False
@@ -875,9 +878,9 @@ def send_input(name, text=""):
     path = call("/org/gnome/Mutter/RemoteDesktop", "CreateSession")[0]
     try:
         call(path, "Start")
-        if name in ("Mute", "VolumeDown", "VolumeUp", "MediaToggle"):
+        if name in ("Mute", "VolumeDown", "VolumeUp", "MediaToggle","MediaNext","MediaPrev"):
             # Route through GNOME so the shell owns the fullscreen volume OSD.
-            code = {"Mute": 113, "VolumeDown": 114, "VolumeUp": 115, "MediaToggle": 164}[name]
+            code = {"Mute": 113, "VolumeDown": 114, "VolumeUp": 115, "MediaToggle": 164,"MediaNext":163,"MediaPrev":165}[name]
             for state in (True, False):
                 call(path, "NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, state)))
         elif name == "Move":
@@ -1002,6 +1005,18 @@ def start_sso(generation, remaining=12):
     return False
 
 
+def amazon_extension(email):
+    import time
+    root=runtime/"sofahelm-amazon"
+    root.mkdir(mode=0o700,exist_ok=True)
+    source=pathlib.Path(__file__).with_name("prime")
+    for asset in ("manifest.json","navigation.js","focus.css","music.js"):
+        shutil.copyfile(source/asset,root/asset)
+    options=json.dumps(dict(email=email,expires=int(time.time()+90)*1000))
+    (root/"amazon.js").write_text("const {email,expires}="+options+";\n"+(source/"amazon.js").read_text())
+    return "--load-extension="+str(root)
+
+
 def login_extension(member):
     import time
     root = runtime / "sofahelm-login"
@@ -1026,12 +1041,12 @@ def login_extension(member):
 launch_generation = 0
 
 
-def dispatch(name, text="", route="", finish=None, resume="", approved=False, member=None, from_launcher=False):
+def dispatch(name, text="", route="", finish=None, resume="", approved=False, member=None, from_launcher=False, hint=None):
     global current_app, current_origin, last_media, game_room, saved_app, music_mode
     card_cache.clear()
     global player, profile_mode, netflix, command_number, watch
     command_number += 1
-    if (name in ("Games","Photos","Watch","Lingopie","Nebula","Prime","Music") or (name=="Jellyfin" and from_launcher)) and not approved and not member:
+    if (name in ("Games","Photos","Watch","Lingopie","Nebula","Prime","AmazonMusic","Music") or (name=="Jellyfin" and from_launcher)) and not approved and not member:
         requested_routes[name]=route
         if agent_link:
             loop,ws=agent_link
@@ -1049,7 +1064,7 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
             frame.index = -1
         show_home(name != "Launcher")
         window.present()
-    elif name in ("Prime", "Music", "Nebula", "Lingopie", "Games", "Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchPrime", "SwitchMusic", "SwitchNebula", "SwitchJellyfin", "SwitchWatch", "SwitchGames", "SwitchLingopie", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
+    elif name in ("Prime", "AmazonMusic", "Music", "Nebula", "Lingopie", "Games", "Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchAmazonMusic", "SwitchPrime", "SwitchMusic", "SwitchNebula", "SwitchJellyfin", "SwitchWatch", "SwitchGames", "SwitchLingopie", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
         global launch_generation
         launch_generation += 1
         name = name.removeprefix("Switch")
@@ -1079,17 +1094,18 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
         netflix = profile_mode = name in ("Netflix", "NetflixSearch")
         properties = []
         browser = ["/usr/bin/firefox", "--no-remote", "--kiosk", url]
-        if name in ("Watch", "Photos", "Games", "Lingopie", "Nebula", "Prime", "Jellyfin", "JellyfinSearch"):
+        if name in ("Watch", "Photos", "Games", "Lingopie", "Nebula", "Prime", "AmazonMusic", "Jellyfin", "JellyfinSearch"):
             profile = runtime / "sofahelm-private"
             properties = ["--property=RuntimeDirectory=sofahelm-private",
                           "--property=RuntimeDirectoryMode=0700"]
             extensions=[]
-            if name=="Prime":
-                extensions=["--load-extension=/usr/local/lib/sofahelm/prime"]
+            hint = hint or member or {}
+            if name in ("Prime","AmazonMusic"):
+                extensions=[amazon_extension(hint.get("amazon",""))]
             elif name=="Lingopie":
                 extensions=["--load-extension=/usr/local/lib/sofahelm/lingopie"]
-            elif member and name not in ("Nebula","Prime"):
-                extensions=[login_extension(member)]
+            elif hint.get("login") and name!="Nebula":
+                extensions=[login_extension(hint)]
             if approved or member:
                 # Reuse the existing owner Games profile as the shared SSO cookie store.
                 profile=pathlib.Path.home()/".local/state/sofahelm/profiles"/(name if name in ("Lingopie","Nebula") else "Games")
@@ -1097,7 +1113,7 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
                 properties=[]
             browser = [shutil.which("chromium-browser") or "/usr/bin/chromium",
                        "--user-data-dir=" + str(profile), "--no-first-run",
-                       *extensions, *([] if approved or member or name in ("Lingopie","Prime") else ["--incognito"]), "--password-store=basic", "--disable-sync",
+                       *extensions, *([] if approved or member or hint or name in ("Lingopie","Prime","AmazonMusic") else ["--incognito"]), "--password-store=basic", "--disable-sync",
                        "--disable-notifications", "--no-default-browser-check",
                        "--force-renderer-accessibility", "--force-device-scale-factor=1.5",
                        "--ozone-platform=wayland", "--kiosk", url]
@@ -1291,6 +1307,10 @@ async def run_agent():
                                 action = event["action"]
                                 text = event.get("text", "")
                                 member = event.get("member")
+                                if action=="OpenTemporary" and text in ("Games","Watch","Photos","Jellyfin","Prime","AmazonMusic","Music"):
+                                    dispatch("Switch"+text,hint=member)
+                                    ok=True
+                                    return False
                                 if action=="PlayAlbum":
                                     photos=music_mode and suspended
                                     dispatch("Music",route=text,approved=True,member=member)
@@ -1336,7 +1356,7 @@ async def run_agent():
                                     else:
                                         ok=return_to_app()
                                     return False
-                                if action=="OpenSaved" and text in ("Games","Watch","Photos","Lingopie","Nebula","Jellyfin","Prime","Music"):
+                                if action=="OpenSaved" and text in ("Games","Watch","Photos","Lingopie","Nebula","Jellyfin","Prime","AmazonMusic","Music"):
                                     if suspended and saved_app and ("Music" if music_mode else current_app)==text:
                                         return_to_app()
                                     else:
@@ -1402,7 +1422,7 @@ async def run_agent():
                                     return False
                                 if event["action"] in KEYS or event["action"] in ("Move", "Click", "Type"):
                                     ok = press(event["action"], event.get("text", ""))
-                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchPrime", "SwitchMusic", "SwitchNebula", "SwitchJellyfin", "SwitchWatch", "SwitchGames", "SwitchLingopie", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"]:
+                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchAmazonMusic", "SwitchPrime", "SwitchMusic", "SwitchNebula", "SwitchJellyfin", "SwitchWatch", "SwitchGames", "SwitchLingopie", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"]:
                                     dispatch(event["action"], event.get("text", ""))
                                     ok = True
                             finally:
@@ -1432,7 +1452,7 @@ def activate(app):
     grid = Gtk.Grid(column_spacing=24, row_spacing=24, column_homogeneous=True)
     box.append(grid)
     for index, name in enumerate(actions):
-        button = Gtk.Button(label={"Prime":"Prime Video","Photos": "Immich", "VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
+        button = Gtk.Button(label={"AmazonMusic":"Amazon Music","Prime":"Prime Video","Photos": "Immich", "VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
         button.set_size_request(310 if columns == 3 else 364, 144 if index < 6 else 104)
         button.connect("clicked", lambda _, n=name: dispatch(n, from_launcher=True))
         button.add_css_class("tile-" + name)

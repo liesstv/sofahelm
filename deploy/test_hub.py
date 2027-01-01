@@ -287,6 +287,19 @@ class TestLogin(unittest.IsolatedAsyncioTestCase):
             a,b=[SimpleNamespace(cookies={i.cookie:v}) for v in ("a","b")]
             self.assertTrue(i.enrolled(a))
             self.assertFalse(i.enrolled(b))
+            i.sign_in_settings(a,"Amazon","owner@example.org")
+            i.sign_in_settings(b,"Zitadel","member@example.org")
+            self.assertEqual(hub.owner_login(a,"Prime"),{"amazon":"owner@example.org"})
+            self.assertEqual(hub.owner_login(a,"AmazonMusic"),hub.owner_login(a,"Prime"))
+            self.assertIsNone(hub.owner_login(b,"Games"))
+            self.assertIsNone(hub.provider_hint(i.profile(b),"Prime"))
+            self.assertEqual(hub.provider_hint(i.profile(b),"Music")["login"],"member@example.org")
+            i.sign_in_settings(a,"Amazon","")
+            self.assertIsNone(hub.owner_login(a,"Prime"))
+            with self.assertRaises(hub.web.HTTPBadRequest):
+                i.sign_in_settings(a,"Amazon","not an email")
+            with self.assertRaises(hub.web.HTTPForbidden):
+                i.sign_in_settings(SimpleNamespace(cookies={}))
             i.save_apps(a,'["Viki"]')
             self.assertEqual(i.profile(a)["hidden"],["Viki"])
             self.assertEqual(i.profile(b)["hidden"],[])

@@ -37,6 +37,8 @@ def connect():
           id TEXT PRIMARY KEY, issuer TEXT, subject TEXT, UNIQUE(issuer,subject));
         CREATE TABLE IF NOT EXISTS preferences (
           profile TEXT PRIMARY KEY, hidden TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS identifiers (
+          profile TEXT, source TEXT, email TEXT NOT NULL, PRIMARY KEY(profile,source));
         CREATE TABLE IF NOT EXISTS devices (
           token TEXT PRIMARY KEY, profile TEXT, expires INTEGER);
     """)
@@ -218,7 +220,7 @@ async def callback(request, rooms):
     raise response
 
 
-apps = ("Netflix", "Viki", "Jellyfin", "Photos", "Watch", "Games", "Lingopie", "Nebula", "Music", "Prime")
+apps = ("Netflix", "Viki", "Jellyfin", "Photos", "Watch", "Games", "Lingopie", "Nebula", "Music", "Prime", "AmazonMusic")
 
 
 def save_apps(request, text):
@@ -245,3 +247,37 @@ def save_apps(request, text):
     finally:
         db.close()
     return web.json_response({"hidden": hidden}, headers=headers)
+
+
+# Only identifiers are stored. A blank override explicitly selects manual entry.
+sources = {"Amazon": ("Prime","AmazonMusic"),
+           "Zitadel": ("Music","Jellyfin","Photos","Games","Watch")}
+
+
+def identifiers(member):
+    values = {"Amazon": "", "Zitadel": member.get("login","")}
+    db = connect()
+    try:
+        values.update(db.execute("SELECT source,email FROM identifiers WHERE profile=?", (member["id"],)))
+    finally:
+        db.close()
+    return values
+
+
+def sign_in_settings(request, source=None, email=""):
+    import re
+    member = profile(request)
+    if not member:
+        raise web.HTTPForbidden()
+    if source is not None:
+        email = email.strip()
+        if source not in sources or (email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email)):
+            raise web.HTTPBadRequest()
+        db = connect()
+        try:
+            with db:
+                db.execute("INSERT OR REPLACE INTO identifiers VALUES (?,?,?)",
+                           (member["id"],source,email))
+        finally:
+            db.close()
+    return web.json_response(identifiers(member),headers=headers)
