@@ -1,11 +1,11 @@
 # Tasks · 001
 
 ## Foundation
-- [ ] T001 Define capability, state and command fixtures in contracts/fixtures/.
-- [ ] T002 Build two-room harness in cmd/simtv/ and test proxy in tests/e2e/.
+- [x] T001 Define capability, state and command fixtures in contracts/fixtures/.
+- [x] T002 Build two-room harness in cmd/simtv/ and test proxy in tests/e2e/.
 
 ## US1
-- [ ] T003 [US1] Write stale, offline, duplicate and isolation tests in tests/e2e/control/.
+- [x] T003 [US1] Write stale, offline, duplicate and isolation tests in tests/e2e/control/.
 - [ ] T004 [US1] Implement enrollment and routing in cmd/controller/ and physical Home in cmd/agent/.
 - [ ] T005 [US1] Add sample photo, launcher and remote in web/ and record HDMI observations in tests/hardware/.
 
@@ -14,8 +14,14 @@
 - [ ] T007 [US2] Implement speech routing in workers/ and explicit review in web/remote/.
 
 ## US3
-- [ ] T008 [US3] Test unauthorized scans, expiry, concurrent claims and changed targets in tests/e2e/qr/.
+- [x] T008 [US3] Test unauthorized scans, expiry, concurrent claims and changed targets in tests/e2e/qr/.
 - [ ] T009 [US3] Implement challenge and edit lease in internal/session/ and scan flow in web/.
 - [ ] T010 [US3] Verify camera deep links and keyboard dictation on Safari and Chrome in tests/hardware/.
 
 US1 precedes US2. US3 reuses the US2 field contract. No deployment in this feature planning change.
+
+## Review additions
+- [x] T011 [US2] Test and fix field lifetime in docs/Wireframes.html and the simulated TV (FR-006).
+- [x] T012 [US2] Check synthetic text against simulator diagnostics, state and working-directory writes in tests/e2e/privacy/ (FR-005).
+- [ ] T013 [US2] Repeat privacy checks for microphone frames, transcripts, storage and proxy logs after speech integration (FR-005).
+- [x] T014 [US3] Test field and connection binding in internal/session/ (FR-007).

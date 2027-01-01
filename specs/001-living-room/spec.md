@@ -24,3 +24,10 @@ Given a supported TV field, when the viewer chooses Type on phone and scans the 
 ## Success criteria
 
 Ten consecutive photo/Home cycles succeed on a physical TV. In 100 mixed commands there are zero duplicate or wrong-room effects. Both languages preserve edited Unicode exactly. Two simultaneous scans yield at most one editor. Every expired or stale submission is rejected.
+
+## Review amendments
+
+- FR-006 Only a currently active search field accepts editing. Reject Send outside that field. Clear uncommitted input on target change and clear displayed text on field exit, even if the same field reopens.
+- FR-007 Bind each scan and commit to an authorized principal and current room, device, connection generation and field instance. Expire challenges at 90 seconds and leases at two minutes. Require a fresh scan after a disconnect.
+
+Use unique synthetic markers for typed text, dictated text and audio. Assert zero occurrences in diagnostic output, state broadcasts and persistent artifacts across success, rejection and disconnect. Keep display text only in volatile field state. Phone OS dictation is governed by its provider. Never assume it is offline.

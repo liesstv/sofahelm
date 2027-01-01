@@ -11,3 +11,7 @@ Local Home and offline simulation cover I. Room and field leases cover II. Captu
 
 ## Data and contract
 Room assignment binds device and revision. Session generation fences connections. Command ID deduplicates effects. Edit leases identify one subject and field and expire on context change. Use the [protocol examples](../../docs/Design.md#command-and-state-contract). Test via two simulated rooms before separately authorized physical trials.
+
+## Verification after review
+
+Test field exit and stale Send against the preview and simulated agent. The controller sees only field identifiers and revisions in state reports. Use a fixed diagnostic vocabulary and no persistence in the simulation. Check synthetic markers on each observable output and repeat against actual audio, storage and logging adapters when added. Race scan claims with a deterministic clock and invalidate old generation tokens on reconnect.

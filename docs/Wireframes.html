@@ -3,7 +3,7 @@
 *{box-sizing:border-box}body{margin:0;background:#0c1119;color:#f4f6ff;font:16px/1.45 system-ui}main{max-width:1140px;margin:auto;padding:3vw}header,.line{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}h1,h2,h3,p{margin:.5em 0}small,label{color:#abbed0}strong,.accent{color:#8de4c3}button,select,input{font:inherit;color:inherit;background:#283445;border:1px solid #ffffff16;padding:12px;border-radius:14px;min-height:48px;cursor:pointer}button:hover,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #8de4c3}button:active{transform:scale(.96)}.tv{background:radial-gradient(ellipse at 90% 5%,#456579,transparent 60%),linear-gradient(160deg,#23384c,#111b2b 80%);aspect-ratio:16/9;padding:5%;border-radius:20px;display:flex;flex-direction:column;justify-content:space-between;font-size:clamp(13px,2vw,25px)}.tiles,.row{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.tiles button{aspect-ratio:1.25;font-weight:700;font-size:1.1em;background:#354360}.tiles button:nth-child(2){background:#23655f}.tiles button:nth-child(3){background:#6f4844}.tiles button:nth-child(4){background:#514379}.tiles .chosen{outline:4px solid #fff;outline-offset:4px}.panel{padding:22px;background:#161f2b;border:1px solid #ffffff16;border-radius:24px;display:grid;gap:14px;align-content:start}.views{display:grid;grid-template-columns:350px 1fr;gap:24px}.row{grid-template-columns:repeat(3,1fr);gap:7px}.pad{border-radius:45px;padding:8px;background:#202c3c}.pad button{font-size:22px;min-height:62px}.primary{background:#91eac6;color:#102820;font-weight:700}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}input{width:100%}section{margin:30px 0}h2{font-size:18px;color:#aeccdf}aside{background:#101824;border-radius:16px;padding:15px}.land{background:linear-gradient(150deg,transparent 52%,#31535d 52%),linear-gradient(30deg,#214047 40%,transparent 40%),radial-gradient(circle at 60% 40%,#ffe6a1 7%,transparent 7.3%),linear-gradient(#596997,#f5b289);height:12em;border-radius:12px}.wide{grid-column:1/-1} @media(max-width:900px){.views{grid-template-columns:1fr}.phone{max-width:380px;margin:auto}.tv{aspect-ratio:auto;gap:25px}.tiles{gap:6px}.tiles button{padding:3px;font-size:clamp(10px,2.8vw,19px)}.tiles .chosen{outline-offset:1px;outline-width:2px}.pair{grid-template-columns:1fr}.panel{padding:14px}}
 </style><main>
 <header><h1>Sofa<span class=accent>Helm</span></h1><small>01 / Linked wireframes · Simulated data · No network or microphone</small></header>
-<p>Choose a room below. Use the arrows and Enter, or tap a tile. Escape returns home. Try Dictate for a Spanish example.</p>
+<p>Choose a room below. Use the arrows and Enter, or tap a tile. Escape returns home. Open Search, then try Dictate for a Spanish example.</p>
 <section><h2>01 &nbsp; Television · physical display</h2><div class=tv><div class=line><b id=room></b><small id=sound></small></div><div id=hero></div><div id=tiles class=tiles></div><small id=hint></small></div></section>
 <div class=views><div><h2>02 &nbsp; Phone · one-handed control</h2><div class="panel phone">
 <select aria-label="Selected television" id=pick><option>Living room</option><option>Bedroom</option></select>
@@ -22,6 +22,9 @@ function buttons(id,labels,fn){const box=el(id);box.replaceChildren();labels.for
 function draw(msg='Ready'){
 el('pick').selectedIndex=i; el('room').textContent=s.name;el('selected').textContent=s.name+' · '+s.app;el('app').textContent=s.app;el('sound').textContent=el('route').textContent=(i?'Headphones · Night mode':'HDMI')+' · '+(s.mute?'Muted':s.vol+'%')
 el('vol').textContent=s.mute?'Unmute':s.vol+'%';el('health').textContent=(i?'Client B':'Client A')+' · Connected · '+s.app;el('feedback').textContent=msg
+const editing=s.app==='Search'
+el('phrase').disabled=!editing
+el('phrase').placeholder=editing?'Type or try Dictate':'Open Search first'
 let home=s.app==='Home';el('tiles').style.display=home?'grid':'none';el('hero').replaceChildren()
 let h=document.createElement('h1');h.textContent=home?(s.focus===5?'⌕  Search':'What’s on tonight?'):s.app==='Search'?'⌕  '+(s.text||'Search titles…'):s.app;el('hero').append(h)
 if(s.app==='Photos'){let a=document.createElement('div');a.className='land';el('hero').append(a)}
@@ -31,12 +34,12 @@ buttons('cards',states.map(t=>t.name+' · '+t.app),choose);el('cards').children[
 }
 function clearDraft(){draft=null;el('phrase').value=''}
 function choose(n){clearDraft();i=n;s=states[i];draw('Target selected')}
-function openTile(n){clearDraft();s.focus=n;s.app=apps[n];s.playing=false;draw('Opened '+s.app)}
+function openTile(n){clearDraft();s.text="";s.focus=n;s.app=apps[n];s.playing=false;draw('Opened '+s.app)}
 function act(k){let msg='Applied · '+k
-if(k==='Home'||k==='Back'){clearDraft();s.app='Home';s.playing=false}
-else if(k==='Dictate'){openTile(5);draft=i;el('phrase').value='La reina de las lágrimas';msg='Sample transcript · review for '+s.name}
+if(k==='Home'||k==='Back'){clearDraft();s.text='';s.app='Home';s.playing=false}
+else if(k==='Dictate'){if(s.app!=='Search')return draw('Open Search first');draft=i;el('phrase').value='La reina de las lágrimas';msg='Sample transcript · review for '+s.name}
 else if(k==='Cancel'){clearDraft();msg='Draft discarded'}
-else if(k==='Send'){if(draft!==i||!el('phrase').value.trim())return draw('Enter text first');s.text=el('phrase').value;openTile(5);msg='Search field updated'}
+else if(k==='Send'){if(s.app!=='Search'){clearDraft();return draw('Open Search first')}if(draft!==i||!el('phrase').value.trim())return draw('Enter text first');s.text=el('phrase').value;clearDraft();msg='Search field updated'}
 else if(k==='Plus'||k==='Minus')s.vol=Math.min(100,Math.max(0,s.vol+(k==='Plus'?2:-2)))
 else if(k==='Mute')s.mute=!s.mute
 else if(k==='Play'&&['Viki','Local media','Photos'].includes(s.app))s.playing=!s.playing
