@@ -59,6 +59,24 @@ def stop_player():
         player = False
 
 
+def watch_target(cards, key, height):
+    """Use row tops so captions of different heights cannot change columns."""
+    current = next((c for c in cards if c[3]), None)
+    if current is None:
+        visible = [c for c in cards if 0 <= c[2] < height]
+        return min(visible, key=lambda c: (c[2], c[1]), default=None)
+    _, x, y, _, _ = current
+    sign = 1 if key in ("Right", "Down") else -1
+    if key in ("Left", "Right"):
+        peers = [c for c in cards if abs(c[2]-y) < 30 and sign*(c[1]-x) > 5]
+        return min(peers, key=lambda c: abs(c[1]-x), default=current)
+    peers = [c for c in cards if sign*(c[2]-y) > 30]
+    if not peers:
+        return None if key == "Up" else current
+    top = min(peers, key=lambda c: abs(c[2]-y))[2]
+    return min((c for c in peers if abs(c[2]-top) < 30), key=lambda c: abs(c[1]-x))
+
+
 def navigate(frame, key):
     """Choose a visible target in the requested direction within the active page."""
     if key not in ("Left", "Right", "Up", "Down"):
@@ -67,10 +85,13 @@ def navigate(frame, key):
     targets = []
     scanned = 0
     tiles = []
+    cards = []
+    header_links = []
+    limit = 5000 if watch else 620
 
     def walk(node, page=False, row=False):
         nonlocal scanned
-        if node is None or scanned >= 620:
+        if node is None or scanned >= limit:
             return
         scanned += 1
         role = node.get_role_name()
@@ -92,6 +113,18 @@ def navigate(frame, key):
         if page and role in ("button", "push button", "link", "entry", "password text",
                               "check box", "radio button", "combo box"):
             flags = node.get_state_set()
+            if watch and role == "link" and flags.contains(state.FOCUSABLE):
+                box = node.get_extents(Atspi.CoordType.WINDOW)
+                cx = box.x + box.width / 2
+                if not cards and 0 < box.height < 100 and 0 <= cx < width:
+                    header_links.append((node, cx, box.y))
+                if box.width >= 120 and box.height >= 100 and 0 <= cx < width:
+                    if box.y >= height + box.height and any(c[3] for c in cards):
+                        scanned = limit
+                        return
+                    if box.y < height + box.height or flags.contains(state.FOCUSED):
+                        cards.append((node, cx, box.y, flags.contains(state.FOCUSED), box.height))
+                    return
             if flags.contains(state.SHOWING) and flags.contains(state.FOCUSABLE):
                 rect = node.get_extents(Atspi.CoordType.WINDOW)
                 x, y = rect.x + rect.width / 2, rect.y + rect.height / 2
@@ -103,7 +136,7 @@ def navigate(frame, key):
                                      "page tab", "page tab list", "unknown"):
             return
         for child in node:
-            if scanned >= 620:
+            if scanned >= limit:
                 break
             walk(child, page, row)
 
@@ -111,6 +144,22 @@ def navigate(frame, key):
     width, height = size.width, size.height
     walk(frame)
     current = next((v for v in targets if v[3]), None)
+    if cards and (current is None or (current[4] == "link" and key == "Down")):
+        dest = watch_target(cards, key, height)
+        if dest:
+            obj, _, top, focused, h = dest
+            if top < 0 or top + h > height:
+                obj.scroll_to(Atspi.ScrollType.ANYWHERE)
+            if not focused:
+                obj.grab_focus()
+            return True
+        if key == "Up" and header_links:
+            x = next((c[1] for c in cards if c[3]), 0)
+            link = min(header_links, key=lambda v: abs(v[1]-x))[0]
+            link.scroll_to(Atspi.ScrollType.ANYWHERE)
+            return link.grab_focus()
+        if not targets:
+            return True
     tile = next((v for v in tiles if v[3]), None)
     if tiles and (tile or current is None or (key == "Down" and current[2] < 90)):
         visible = [v for v in tiles if 85 < v[2] < height]
@@ -228,6 +277,7 @@ def play_details(frame, generation, attempts):
 
 command_number = 0
 netflix = False
+watch = False
 
 
 def show_home(frame_on):
@@ -346,7 +396,7 @@ def send_input(name, text=""):
 
 
 def dispatch(name, text=""):
-    global player, profile_mode, netflix, command_number
+    global player, profile_mode, netflix, command_number, watch
     command_number += 1
     if name in ("Home", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"):
         stop_player()
@@ -367,6 +417,7 @@ def dispatch(name, text=""):
             url = "https://www.viki.com/search?" + urlencode({"q": text})
         stop_player()
         frame.active = False
+        watch = name == "Watch"
         netflix = profile_mode = name in ("Netflix", "NetflixSearch")
         properties = []
         browser = ["/usr/bin/firefox", "--no-remote", "--kiosk", url]
