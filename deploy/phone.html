@@ -10,14 +10,40 @@ button:active{background:#397572}button:disabled{opacity:.55}form{margin:28px 0}
 input{margin:10px 0;background:#122834;border:1px solid #55747e}
 form button,section button:first-child{background:#8ae6cd;color:#0b2528;font-weight:bold}
 p{color:#afc5ca;line-height:1.5}output{display:block;margin-bottom:22px;color:#a6e8d7}
+[hidden]{display:none!important}
+body{padding:18px}h1{font-size:28px;margin:4px 0 12px}output{margin-bottom:14px;font-size:15px}
+nav,.line,.pad{display:grid;gap:8px;margin:10px 0;grid-template-columns:repeat(3,1fr)}
+nav{grid-template-columns:1fr 1fr;background:#122834;padding:4px;border-radius:16px}
+nav button{background:transparent;padding:12px}nav [aria-pressed=true],#ok{background:#8ae6cd;color:#0b2528;font-weight:700}
+button{touch-action:manipulation;user-select:none;padding:17px 4px}
+.pad{max-width:315px;margin:14px auto}.pad button{font-size:25px;min-height:68px}.pad #ok{font-size:17px}
+.line button{font-size:15px}.line{margin:10px 0}form{margin:18px 0}
+#pad{touch-action:none;user-select:none;background:#192f40;border:1px solid #537483;border-radius:20px;height:170px;display:grid;place-items:center;color:#adcbda}
+summary{cursor:pointer;padding:14px 0;color:#8ae6cd}details p{font-size:14px}
 </style>
 <small>SOFAHELM</small><h1>Living room</h1>
 <output aria-live="polite">Connecting…</output>
-<section></section>
+<nav><button id="apps">Apps</button><button id="remote">Remote</button></nav>
+<div id="controls" hidden>
+<div class="line"><button data-key="Back">Back</button><button data-key="Home">Home</button><button data-key="Escape">Exit player</button></div>
+<div class="pad"><span></span><button data-key="Up" aria-label="Up">▲</button><span></span>
+<button data-key="Left" aria-label="Left">◀</button><button id="ok" data-key="Select">Select</button><button data-key="Right" aria-label="Right">▶</button>
+<span></span><button data-key="Down" aria-label="Down">▼</button></div>
+<div class="line"><button data-key="Previous">Previous</button><button data-key="PlayPause">Play / pause</button><button data-key="Next">Next</button></div>
+<details><summary>Touchpad &amp; keyboard</summary>
+<div id="pad">Swipe to move · Tap to click</div>
+<input id="type" maxlength="80" autocomplete="off" autocapitalize="none" placeholder="Type in focused TV field" aria-label="TV text">
+<div class="line"><button id="insert">Send text</button><button data-key="Backspace">Delete</button><button data-key="Select">Enter</button></div>
+<p>Click a field first. Use non-sensitive text only. Approve passkeys on your device.</p>
+</details>
+<p>Use Previous and Next to move between links or profiles, then tap Select.</p>
+</div>
+<div class="line"><button data-key="VolumeDown">Volume −</button><button data-key="Mute">Mute</button><button data-key="VolumeUp">Volume +</button></div>
+<main><section></section>
 <form><label for="q">Search on TV</label>
-<select aria-label="Streaming service"><option value="NetflixSearch">Netflix</option><option value="Search">Viki</option></select>
+<select aria-label="Streaming service"><option value="NetflixSearch">Netflix</option><option value="Search">Viki</option><option value="JellyfinSearch">Jellyfin</option></select>
 <input id="q" maxlength="160" autocomplete="off" required placeholder="Type or dictate on your phone">
-<button>Search on TV</button><p>Use the microphone on your keyboard for dictation. Your keyboard’s privacy settings apply.</p></form>
+<button>Search on TV</button><p>Use the microphone on your keyboard for dictation. Your keyboard’s privacy settings apply.</p></form></main>
 <script>
 const out=document.querySelector('output'),q=document.querySelector('input')
 let key=sessionStorage.getItem('session'),ticket=location.hash.slice(1)
@@ -25,21 +51,69 @@ history.replaceState(null,'','/')
 async function post(path,bearer,data){
  return fetch(path,{method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:JSON.stringify(data)})
 }
-async function send(action,text=''){
+const controls=document.querySelector('#controls'),main=document.querySelector('main')
+function view(remote){
+ controls.hidden=!remote;main.hidden=remote
+ document.querySelector('#apps').setAttribute('aria-pressed',String(!remote))
+ document.querySelector('#remote').setAttribute('aria-pressed',String(remote))
+ sessionStorage.setItem('view',remote?'remote':'apps')
+ window.scrollTo(0,0)
+}
+document.querySelector('#apps').onclick=()=>view(false)
+document.querySelector('#remote').onclick=()=>view(true)
+view(!ticket&&sessionStorage.getItem('view')==='remote')
+const launches=['Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
+let queue=Promise.resolve()
+function send(action,text=''){
+ queue=queue.then(()=>deliver(action,text))
+}
+async function deliver(action,text){
  try{
  const r=await post('/control',key,{action,text})
  out.textContent=r.ok?'TV accepted '+(action==='NetflixSearch'?'Netflix search':action):r.status===403?'Scan the current TV code to pair.':'TV unavailable. Try again.'
- if(r.ok)q.value=''
+ if(r.status===409)out.textContent='Wait for the TV app to open, then try again.'
+ if(r.ok&&action==='Type')document.querySelector('#type').value=''
+ if(r.ok&&launches.includes(action)){q.value='';q.blur();view(true)}
+ if(r.ok&&action==="Home")view(false)
  }catch{out.textContent='Connection lost. Try again.'}
 }
-for(const name of ['Netflix','Viki','Home','Mute','Jellyfin','Photos','Sound']){
+const pad=document.querySelector('#pad'),field=document.querySelector('#type')
+document.querySelector('#insert').onclick=()=>{if(field.value)send('Type',field.value)}
+let point=null,dx=0,dy=0,moving=false
+async function flush(){
+ if(moving||(!dx&&!dy))return
+ moving=true
+ const step=v=>Math.max(-300,Math.min(300,Math.round(v)))
+ const a=step(dx),b=step(dy);dx=dy=0
+ try{const r=await post('/control',key,{action:'Move',text:JSON.stringify([a,b])});if(!r.ok)out.textContent='Touchpad unavailable. Check the active app.'}
+ catch{out.textContent='Touchpad disconnected'}
+ finally{moving=false;if(dx||dy)flush()}
+}
+pad.onpointerdown=e=>{
+ pad.setPointerCapture(e.pointerId)
+ point={x:e.clientX,y:e.clientY,distance:0}
+}
+pad.onpointermove=e=>{
+ if(!point)return
+ const x=e.clientX-point.x,y=e.clientY-point.y
+ point.distance+=Math.hypot(x,y);point.x=e.clientX;point.y=e.clientY
+ dx+=x*3;dy+=y*3
+ if(point.distance>4)flush()
+}
+pad.onpointerup=()=>{
+ if(point&&point.distance<=4){dx=dy=0;send('Click')}
+ point=null
+}
+pad.onpointercancel=()=>{point=null;dx=dy=0}
+for(const b of document.querySelectorAll('[data-key]'))b.onclick=()=>send(b.dataset.key)
+for(const name of ['Netflix','Viki','Jellyfin','Photos','Home']){
  const b=document.createElement('button');b.textContent=name;b.onclick=()=>send(name);document.querySelector('section').append(b)
 }
 document.querySelector('form').onsubmit=e=>{e.preventDefault();if(q.value.trim())send(document.querySelector('select').value,q.value.trim())}
 async function pair(){
  if(ticket){
  const r=await post('/pair',ticket,{})
- if(r.ok){key=(await r.json()).key;sessionStorage.setItem('session',key);q.focus()}
+ if(r.ok){key=(await r.json()).key;sessionStorage.setItem('session',key);view(false)}
  else{out.textContent='Code expired. Scan again.';return}
  }
  out.textContent=key?'Paired for this session':'Scan the QR code on your TV to pair.'

@@ -11,3 +11,11 @@ As a household operator I can reproduce the first endpoint on another existing F
 ## Enrolled pilot extension
 
 With a private controller explicitly provisioned, scan the visible HDMI code and open the room remote. Reject expired and replayed codes, anonymous commands and unsupported actions. Default to Netflix, offer Viki second and submit a Viki search from the phone and verify the visible result. Launch configured media sites and return Home. Restart the controller and verify a new code works without touching the laptop. Keep simulated agents isolated.
+
+## Physical remote acceptance
+
+- Verify all four directions move focus on Home and Select activates the highlighted app.
+- Check direct volume changes without a settings window. Confirm Home retires all browser processes before a new launch.
+- Measure actual cursor movement after a mobile swipe. Keep typing and clicks confined to an active browser in the dedicated service.
+- On Jellyfin, move through the login controls to Quick Connect. Never approve a login during this test.
+- On Netflix, move between profile buttons and across catalog rows. Verify focused links change, then test Select into playback and Select again to pause.

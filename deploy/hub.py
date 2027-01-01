@@ -1,6 +1,7 @@
 """Single-room pilot controller behind a trusted private TLS proxy."""
 import asyncio
 import hmac
+import json
 import secrets
 import time
 from pathlib import Path
@@ -87,10 +88,23 @@ async def control(request):
     if socket is None or socket.closed or len(pending) >= 8:
         raise web.HTTPServiceUnavailable()
     body = await request.json()
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest()
     action = body.get("action")
     text = body.get("text", "")
-    if action not in ("Netflix", "NetflixSearch", "Viki", "Home", "Sound", "Mute", "Search", "Jellyfin", "Photos") or not isinstance(text, str) or len(text) > 160:
+    if action not in ("Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
+                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
+    if action == "Type" and (not text.isprintable() or len(text) > 80):
+        raise web.HTTPBadRequest()
+    if action == "Move":
+        try:
+            delta = json.loads(text)
+        except ValueError:
+            raise web.HTTPBadRequest()
+        if not isinstance(delta, list) or len(delta) != 2 or not all(
+                type(v) is int and abs(v) <= 300 for v in delta):
+            raise web.HTTPBadRequest()
     uid = secrets.token_hex(12)
     pending[uid] = future = asyncio.get_running_loop().create_future()
     try:

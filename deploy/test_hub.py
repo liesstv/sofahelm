@@ -31,6 +31,11 @@ class TestHub(AioHTTPTestCase):
         self.assertEqual((await self.client.post("/control")).status, 403)
         self.assertEqual((await self.client.post("/control", headers=header(key),
                                                 json={"action": "unsupported"})).status, 400)
+        for action, text in [("Move", "[999,0]"), ("Move", "[true,5]"), ("Move", "bad"),
+                             ("Type", "test\n"), ("Sound", "")]:
+            response = await self.client.post("/control", headers=header(key),
+                                              json={"action": action, "text": text})
+            self.assertEqual(response.status, 400)
         request = asyncio.ensure_future(self.client.post("/control", headers=header(key),
                                                         json={"action": "Home"}))
         event = await asyncio.wait_for(ws.receive_json(), 2)

@@ -52,6 +52,7 @@
         - /etc/systemd/logind.conf.d
         - /usr/local/lib/sofahelm
         - /etc/xdg/autostart
+        - /etc/systemd/user/sofahelm-player.service.d
     - name: Keep external display awake while docked
       ansible.builtin.copy:
         dest: /etc/systemd/logind.conf.d/70-sofahelm.conf
@@ -72,6 +73,27 @@
         src: endpoint.py
         dest: /usr/local/lib/sofahelm/endpoint.py
         mode: '0755'
+    - name: Let Firefox shut down its own content processes before cleanup
+      ansible.builtin.copy:
+        dest: /etc/systemd/user/sofahelm-player.service.d/shutdown.conf
+        mode: '0644'
+        content: |
+          [Service]
+          KillMode=mixed
+          TimeoutStopSec=8
+    - name: Configure Firefox kiosk recovery in the dedicated TV profile
+      ansible.builtin.blockinfile:
+        path: "/home/sofahelm/.config/mozilla/firefox/{{ sofahelm_firefox_profile }}/user.js"
+        marker: "// {mark} SofaHelm kiosk startup"
+        owner: sofahelm
+        group: sofahelm
+        mode: '0600'
+        create: true
+        block: |
+          user_pref("toolkit.startup.max_resumed_crashes", -1);
+          user_pref("browser.sessionstore.resume_from_crash", false);
+          user_pref("browser.shell.checkDefaultBrowser", false);
+      when: sofahelm_firefox_profile is defined
     - name: Supervise the launcher during graphical sessions
       ansible.builtin.copy:
         dest: /etc/systemd/user/sofahelm.service

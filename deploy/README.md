@@ -36,3 +36,11 @@ sofahelm_sites:
 Restart the graphical user service after updates. The endpoint initiates /agent over WSS and retries after outages. Scan the launcher QR to open the mobile remote. The fragment is consumed once and expires within two minutes. Anyone who can see the code can pair. Up to eight sessions last eight hours each. Restarting the hub revokes them. The unpaired URL alone grants no control. For a lost device credential replace the key on both sides and restart both services.
 
 Use the phone keyboard microphone or type, review the query and press Search on TV. Netflix is the default. Select Viki for the secondary service. The submitted search goes to the selected provider and can appear in browser history. Photos opens the configured web app. Authentication and album selection remain local to that app. The TV acknowledges app dispatch, not playback. Run `python3 -m unittest test_hub` in this directory for the isolated pairing and command test.
+
+## Phone navigation
+
+Launching a site switches the paired phone to Remote. Apps returns to the app list without closing the site. Home stops the entire Firefox user service. On the launcher, arrows move the highlighted button and Select activates it. Next and Previous use browser tab order. Volume and mute go directly to PipeWire.
+
+The GNOME session requires Mutter remote desktop input and AT-SPI accessibility. The agent checks the active window against the dedicated player cgroup before sending browser input. Touchpad gestures use relative motion. Tap for a left click. Send text inserts printable characters into the focused field. Never send passwords, codes or payment data through this tool. Use the service's own authentication flow.
+
+Netflix catalog navigation uses visible carousel links. Select opens the focused title and looks for the Play link inside its details dialog. The player retains normal Enter behavior. Netflix markup and accessibility vary across releases. Jellyfin search requires an authenticated library session. Its sign-in screen uses form order for Up and Down. The optional inventory variable sofahelm_firefox_profile is the existing dedicated profile directory name inside the TV user's Firefox configuration. The playbook suppresses startup recovery prompts for that profile and changes browser shutdown to allow child processes to exit cleanly.

@@ -2,7 +2,7 @@
 """GNOME pilot. Remote access is restricted to an authenticated SSH tunnel."""
 import asyncio
 import json
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 import aiohttp
 import hmac
 import os
@@ -18,41 +18,312 @@ if pwd.getpwuid(os.getuid()).pw_name != "sofahelm":
 
 import gi
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk, GLib, Gdk, GdkPixbuf
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, Gtk, GLib, Gdk, GdkPixbuf, Gio
 
 runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 token = secrets.token_urlsafe(32)
-actions = ["Netflix", "Viki", "Home", "Mute", "Sound"]
+actions = ["Netflix", "Viki", "Home", "Mute", "VolumeDown", "VolumeUp"]
 config = pathlib.Path("/etc/sofahelm-sites.json")
 sites = json.loads(config.read_text()) if config.exists() else {}
 if sites:
     assert all(url.startswith("https://") for url in sites.values())
     actions.extend(["Jellyfin", "Photos"])
-player = None
+player = False
 port = 18746
 
 
-def dispatch(name, text=""):
+KEYS = {
+    "Up": (0xff52,), "Down": (0xff54,), "Left": (0xff51,), "Right": (0xff53,),
+    "Select": (0xff0d,), "Next": (0xff09,), "Previous": (0xffe1, 0xff09),
+    "Backspace": (0xff08,),
+    "Back": (0xffe9, 0xff51), "PlayPause": (0x20,), "Escape": (0xff1b,),
+}
+
+
+buttons = []
+profile_mode = False
+
+
+def stop_player():
     global player
+    if player:
+        subprocess.run(["systemctl", "--user", "stop", "sofahelm-player.service"],
+                       timeout=10, stderr=subprocess.DEVNULL)
+        player = False
+
+
+def navigate(frame, key):
+    """Choose a visible target in the requested direction within the active page."""
+    if key not in ("Left", "Right", "Up", "Down"):
+        return False
+    state = Atspi.StateType
+    targets = []
+    scanned = 0
+    tiles = []
+
+    def walk(node, page=False, row=False):
+        nonlocal scanned
+        if node is None or scanned >= 620:
+            return
+        scanned += 1
+        role = node.get_role_name()
+        if role == "document web":
+            if not node.get_state_set().contains(state.SHOWING):
+                return
+            page = True
+        if page and role == "landmark" and "carousel-row" in node.get_attributes().get("class", "").split():
+            box = node.get_extents(Atspi.CoordType.WINDOW)
+            if box.y < -box.height - 250 or box.y > height + 250:
+                return
+            row = True
+        if row and role == "link":
+            rect = node.get_extents(Atspi.CoordType.WINDOW)
+            x, y = rect.x + rect.width / 2, rect.y + rect.height / 2
+            if rect.width > 60 and rect.height > 50 and 0 <= x < width:
+                tiles.append((node, x, y, node.get_state_set().contains(state.FOCUSED)))
+            return
+        if page and role in ("button", "push button", "link", "entry", "password text",
+                              "check box", "radio button", "combo box"):
+            flags = node.get_state_set()
+            if flags.contains(state.SHOWING) and flags.contains(state.FOCUSABLE):
+                rect = node.get_extents(Atspi.CoordType.WINDOW)
+                x, y = rect.x + rect.width / 2, rect.y + rect.height / 2
+                if rect.width > 0 and 0 <= x < width and 0 <= y < height:
+                    targets.append((node, x, y, flags.contains(state.FOCUSED), role))
+            return
+        if not page and role not in ("frame", "panel", "root pane", "scroll pane",
+                                     "internal frame", "filler", "section", "grouping",
+                                     "page tab", "page tab list", "unknown"):
+            return
+        for child in node:
+            if scanned >= 620:
+                break
+            walk(child, page, row)
+
+    size = frame.get_extents(Atspi.CoordType.WINDOW)
+    width, height = size.width, size.height
+    walk(frame)
+    current = next((v for v in targets if v[3]), None)
+    tile = next((v for v in tiles if v[3]), None)
+    if tiles and (tile or current is None or (key == "Down" and current[2] < 90)):
+        visible = [v for v in tiles if 85 < v[2] < height]
+        if tile is None and visible:
+            return min(visible, key=lambda v: (v[2], v[1]))[0].grab_focus()
+        if tile:
+            _, x, y, _ = tile
+            if key in ("Left", "Right"):
+                step = 1 if key == "Right" else -1
+                peers = [v for v in tiles if abs(v[2]-y) < 30 and step*(v[1]-x) > 5]
+                if peers:
+                    return min(peers, key=lambda v: abs(v[1]-x))[0].grab_focus()
+                edge = [v for v in targets if v[4] == "button" and abs(v[2]-y) < 30 and step*(v[1]-x)>5]
+                return edge[0][0].grab_focus() if edge else True
+            else:
+                step = 1 if key == "Down" else -1
+                peers = [v for v in tiles if step*(v[2]-y) > 30]
+                if peers:
+                    dest = min(peers, key=lambda v: (round(abs(v[2]-y)/20), abs(v[1]-x)))
+                    if dest[2] < 85 or dest[2] >= height-40:
+                        dest[0].scroll_to(Atspi.ScrollType.ANYWHERE)
+                    return dest[0].grab_focus()
+            current = (*tile, "link")
+    if current and current[4] in ("entry", "password text", "check box", "button") and key in ("Up", "Down"):
+        ordered = [v for v in targets if v[4] != "link"]
+        if any(v[4] == "password text" for v in ordered) and current in ordered:
+            idx = ordered.index(current) + (1 if key == "Down" else -1)
+            if 0 <= idx < len(ordered):
+                return ordered[idx][0].grab_focus()
+    if not targets and current is None:
+        return False
+    if current is None:
+        first = next((v for v in targets if v[4] != "link"), targets[0])
+        return first[0].grab_focus()
+    _, x, y, _, role = current
+    horizontal = key in ("Left", "Right")
+    if horizontal and role in ("entry", "password text"):
+        return False
+    choices = []
+    for obj, tx, ty, focused, _ in targets:
+        along, across = (tx-x, ty-y) if horizontal else (ty-y, tx-x)
+        if key in ("Left", "Up"):
+            along = -along
+        if along > 2 and not focused:
+            choices.append((along + 3 * abs(across), obj))
+    if not choices:
+        return False
+    return min(choices, key=lambda v: v[0])[1].grab_focus()
+
+
+def netflix_target(frame, include_tile=False):
+    """Only activate a focused carousel link or the Play link in its details dialog."""
+    state = Atspi.StateType
+    scanned = 0
+    tile = None
+
+    def visit(node, page=False, row=False, modal=False):
+        nonlocal tile, scanned
+        if not node or scanned >= 650:
+            return None
+        scanned += 1
+        role = node.get_role_name()
+        if role == "document web":
+            if not node.get_state_set().contains(state.SHOWING):
+                return None
+            page = True
+        if page:
+            classes = node.get_attributes().get("class", "").split()
+            if "watch-video-root" in classes:
+                return None
+            if "carousel-row" in classes:
+                if not include_tile:
+                    return None
+                area = node.get_extents(Atspi.CoordType.WINDOW)
+                if area.y + area.height < 0 or area.y > frame.get_extents(Atspi.CoordType.WINDOW).height:
+                    return None
+                row = True
+            if role == "dialog" and "previewModal--container" in classes:
+                modal = True
+            if role == "link":
+                flags = node.get_state_set()
+                if modal and "playLink" in classes and flags.contains(state.SHOWING):
+                    return node
+                if row and flags.contains(state.FOCUSED):
+                    tile = node
+                return None
+        elif role not in ("frame", "panel", "root pane", "scroll pane", "internal frame",
+                          "filler", "section", "grouping", "page tab", "page tab list", "unknown"):
+            return None
+        for child in node:
+            match = visit(child, page, row, modal)
+            if match or scanned >= 650:
+                return match
+        return None
+
+    return visit(frame), tile
+
+
+def play_details(frame, generation, attempts):
+    if generation != command_number:
+        return False
+    try:
+        if not frame.get_state_set().contains(Atspi.StateType.ACTIVE):
+            return False
+        play, _ = netflix_target(frame)
+        if play:
+            play.grab_focus()
+            play.do_action(0)
+        elif attempts > 1:
+            GLib.timeout_add(350, play_details, frame, generation, attempts - 1)
+    except GLib.Error:
+        pass
+    return False
+
+
+command_number = 0
+netflix = False
+
+
+def press(name, text):
+    global profile_mode, command_number
+    if name != "Move":
+        command_number += 1
+    if window.is_active() or not player:
+        if not window.is_active():
+            return False
+        index = next((i for i, b in enumerate(buttons) if b.has_focus()), 0)
+        if name in ("Left", "Up", "Previous", "Right", "Down", "Next"):
+            step = -1 if name in ("Left", "Up", "Previous") else 1
+            buttons[(index + step) % len(buttons)].grab_focus()
+        elif name == "Select":
+            buttons[index].emit("clicked")
+        else:
+            return False
+        return True
+
+    def owns(pid):
+        try:
+            return pathlib.Path(f"/proc/{pid}/cgroup").read_text().strip().endswith("/sofahelm-player.service")
+        except OSError:
+            return False
+
+    frame = next((w for app in Atspi.get_desktop(0) if owns(app.get_process_id())
+                  for w in app if w.get_state_set().contains(Atspi.StateType.ACTIVE)), None)
+    if frame is None:
+        return False
+    if name == "Select" and netflix:
+        play, tile = netflix_target(frame, include_tile=True)
+        if play:
+            play.grab_focus()
+            return play.do_action(0)
+        if tile:
+            if not tile.do_action(0):
+                return False
+            GLib.timeout_add(400, play_details, frame, command_number, 6)
+            return True
+    if navigate(frame, name):
+        return True
+    if profile_mode and name in ("Left", "Right"):
+        name = "Previous" if name == "Left" else "Next"
+    if name in ("Select", "Click"):
+        profile_mode = False
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    dest = "org.gnome.Mutter.RemoteDesktop"
+
+    def call(path, method, args=None):
+        iface = dest if method == "CreateSession" else dest + ".Session"
+        return bus.call_sync(dest, path, iface, method, args, None, 0, 1500, None).unpack()
+
+    path = call("/org/gnome/Mutter/RemoteDesktop", "CreateSession")[0]
+    try:
+        call(path, "Start")
+        if name == "Move":
+            dx, dy = json.loads(text)
+            call(path, "NotifyPointerMotionRelative", GLib.Variant("(dd)", (dx, dy)))
+        elif name == "Click":
+            for state in (True, False):
+                call(path, "NotifyPointerButton", GLib.Variant("(ib)", (272, state)))
+        else:
+            groups = [(Gdk.unicode_to_keyval(ord(c)),) for c in text] if name == "Type" else [KEYS[name]]
+            for group in groups:
+                for key in group:
+                    call(path, "NotifyKeyboardKeysym", GLib.Variant("(ub)", (key, True)))
+                for key in reversed(group):
+                    call(path, "NotifyKeyboardKeysym", GLib.Variant("(ub)", (key, False)))
+    finally:
+        call(path, "Stop")
+    return True
+
+
+def dispatch(name, text=""):
+    global player, profile_mode, netflix, command_number
+    command_number += 1
     if name == "Home":
-        if player and player.poll() is None:
-            player.terminate()
-            threading.Thread(target=player.wait, daemon=True).start()
+        stop_player()
         window.present()
-    elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Search", "NetflixSearch"):
+    elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Search", "NetflixSearch", "JellyfinSearch"):
         url = {"Netflix": "https://www.netflix.com/browse", "Viki": "https://www.viki.com/", **sites}.get(name)
+        if name == "JellyfinSearch":
+            url = sites["Jellyfin"].rstrip("/") + "/web/#/search.html?" + urlencode({"query": text}, quote_via=quote)
         if name == "NetflixSearch":
             url = "https://www.netflix.com/search?" + urlencode({"q": text})
         if name == "Search":
             url = "https://www.viki.com/search?" + urlencode({"q": text})
-        if player and player.poll() is None:
-            player.terminate()
-            player.wait(timeout=4)
-        player = subprocess.Popen(["firefox", "--no-remote", "--kiosk", url])
+        stop_player()
+        netflix = profile_mode = name in ("Netflix", "NetflixSearch")
+        subprocess.run(["systemd-run", "--user", "--quiet", "--collect",
+                        "--unit=sofahelm-player", "--service-type=exec",
+                        "--property=PartOf=sofahelm.service", "--property=ExitType=cgroup",
+                        "--description=SofaHelm browser", "--property=KillMode=mixed", "--property=TimeoutStopSec=8", "--property=StandardOutput=null",
+                        "--property=StandardError=null", "/usr/bin/firefox", "--no-remote",
+                        "--kiosk", url], check=True, timeout=4)
+        player = True
     elif name == "Mute":
         subprocess.Popen(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
-    elif name == "Sound":
-        subprocess.Popen(["gnome-control-center", "sound"])
+    elif name in ("VolumeUp", "VolumeDown"):
+        step = "5%+" if name == "VolumeUp" else "5%-"
+        subprocess.run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", step],
+                       check=True, timeout=2)
     return False
 
 
@@ -73,7 +344,7 @@ class Remote(BaseHTTPRequestHandler):
 button{padding:22px;margin:6px;border-radius:18px;background:#a0f4dc;font:inherit}</style>
 <h1>SofaHelm</h1><p>Living room</p><main></main><output></output>
 <script>const key=location.hash.slice(1);history.replaceState(null,'','/');
-for(const name of ['Netflix','Viki','Sound','Home','Mute']){
+for(const name of ['Netflix','Viki','VolumeDown','VolumeUp','Home','Mute']){
 const b=document.createElement('button');b.textContent=name;
 b.onclick=async()=>{let out=document.querySelector('output');try{
 let res=await fetch('/'+name,{method:'POST',headers:{Authorization:'Bearer '+key}});
@@ -127,7 +398,9 @@ async def run_agent():
                         def handle(event=data, result=done):
                             ok = False
                             try:
-                                if event["action"] in actions + ["Search", "NetflixSearch"]:
+                                if event["action"] in KEYS or event["action"] in ("Move", "Click", "Type"):
+                                    ok = press(event["action"], event.get("text", ""))
+                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch"]:
                                     dispatch(event["action"], event.get("text", ""))
                                     ok = True
                             finally:
@@ -153,9 +426,10 @@ def activate(app):
     box.append(title)
     box.append(Gtk.Label(label="LIVING ROOM    /    Select an app"))
     for name in actions:
-        button = Gtk.Button(label=name)
+        button = Gtk.Button(label={"VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
         button.set_size_request(460, 68)
         button.connect("clicked", lambda _, n=name: dispatch(n))
+        buttons.append(button)
         box.append(button)
     window.connect("close-request", lambda *_: True)
     row = Gtk.Box(spacing=90, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
@@ -173,18 +447,26 @@ def activate(app):
     keys = Gtk.EventControllerKey()
     keys.connect("key-pressed", lambda _, k, *args: dispatch("Home") if k == Gdk.KEY_Escape else False)
     window.add_controller(keys)
+    style = Gtk.CssProvider()
+    style.load_from_string("button {font-size: 22px;} button:focus {background: #82f2cd; color: #092520; outline: 4px solid #24ae92;}")
+    Gtk.StyleContext.add_provider_for_display(window.get_display(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     window.fullscreen()
     window.present()
+    buttons[0].grab_focus()
 
 
 os.umask(0o077)
+subprocess.run(["gdbus", "call", "--session", "--dest", "org.a11y.Bus", "--object-path",
+                "/org/a11y/bus", "--method", "org.freedesktop.DBus.Properties.Set",
+                "org.a11y.Status", "IsEnabled", "<true>"], timeout=5)
+Atspi.init()
 for schema, key, value in [
     ("desktop.session", "idle-delay", "0"),
     ("settings-daemon.plugins.power", "sleep-inactive-ac-type", "nothing"),
     ("desktop.screensaver", "lock-enabled", "false"),
 ]:
     subprocess.run(["gsettings", "set", "org.gnome." + schema, key, value])
-if any(p.read_text().strip() == "connected" for p in pathlib.Path("/sys/class/drm").glob("card*-HDMI-A-1/status")):
+if os.environ.get("SOFAHELM_MIRROR") != "1" and any(p.read_text().strip() == "connected" for p in pathlib.Path("/sys/class/drm").glob("card*-HDMI-A-1/status")):
     subprocess.run(["gdctl", "set", "-L", "--primary", "--scale", "1", "-M", "HDMI-1"])
 server = ThreadingHTTPServer(("127.0.0.1", port), Remote)
 (runtime / "sofahelm.url").write_text(f"http://127.0.0.1:{port}/#{token}\n")
