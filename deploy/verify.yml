@@ -1,0 +1,54 @@
+---
+- name: Check unattended Fedora endpoint recovery
+  hosts: living
+  serial: 1
+  become: true
+  tasks:
+    - name: Reboot only when requested after a completed upgrade
+      ansible.builtin.reboot:
+        reboot_timeout: 420
+      when: sofahelm_reboot | default(false) | bool
+    - name: Check SSH, desktop and network units
+      ansible.builtin.command: "systemctl is-active {{ item }}"
+      loop: [sshd, gdm, NetworkManager, bluetooth]
+      changed_when: false
+    - name: Verify SELinux
+      ansible.builtin.command: getenforce
+      register: enforcing
+      changed_when: false
+      failed_when: enforcing.stdout != 'Enforcing'
+    - name: Verify Secure Boot
+      ansible.builtin.command: mokutil --sb-state
+      register: secure_boot
+      changed_when: false
+      failed_when: "'SecureBoot enabled' not in secure_boot.stdout"
+    - name: Wait for loopback remote
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 18746
+        timeout: 90
+    - name: Reject anonymous remote commands
+      ansible.builtin.uri:
+        url: http://127.0.0.1:18746/Home
+        method: POST
+        use_proxy: false
+        status_code: 403
+    - name: Resolve desktop UID
+      ansible.builtin.command: id -u sofahelm
+      register: desktop
+      changed_when: false
+    - name: Check supervised user services
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - sofahelm
+          - --
+          - env
+          - "XDG_RUNTIME_DIR=/run/user/{{ desktop.stdout }}"
+          - systemctl
+          - --user
+          - is-active
+          - "{{ item }}"
+      loop: [sofahelm, pipewire, wireplumber]
+      changed_when: false

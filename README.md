@@ -108,3 +108,7 @@ CI runs the browser integration suite on desktop Chromium and WebKit in disposab
 The [seat probe](specs/004-seat/spec.md) runs in CI on an isolated Sway headless output. Two native Wayland clients stand in for launcher and player. The test uses exact process, application and output identity. It switches fullscreen focus ten times, queries Sway after every transition, checks a controller request through the outbound agent and verifies Home after player exit. Missing surfaces cannot generate a successful acknowledgment.
 
 This proves a compositor control mechanism only. The normal demo stays in browser simulation mode and never accesses a desktop session. The fixture does not establish HDMI visibility, DRM playback, physical remote mapping, audio routing or real kiosk startup.
+
+## Hardware pilot
+
+See the [Fedora GNOME Ansible deployment](deploy/README.md) for the experimental standalone launcher. It runs separately from the simulated controller.

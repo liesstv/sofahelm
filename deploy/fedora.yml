@@ -1,0 +1,112 @@
+---
+- name: Configure the Fedora GNOME pilot
+  hosts: living
+  serial: 1
+  become: true
+  tasks:
+    - name: Check prerequisites
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Fedora'
+          - ansible_facts.selinux.status == 'enabled'
+          - sofahelm_hostname is defined
+    - name: Name endpoint
+      ansible.builtin.hostname:
+        name: "{{ sofahelm_hostname }}"
+    - name: Maintain verified administrator keys without removing other keys
+      ansible.builtin.lineinfile:
+        path: "/home/{{ ansible_user }}/.ssh/authorized_keys"
+        owner: "{{ ansible_user }}"
+        mode: '0600'
+        line: "{{ lookup('ansible.builtin.file', item) }}"
+      loop: "{{ sofahelm_public_keys | default([]) }}"
+      no_log: true
+    - name: Require key authentication on bootstrapped hosts
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-sofahelm.conf
+        mode: '0644'
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          AuthenticationMethods publickey
+      when: sofahelm_key_verified | default(false) | bool
+      notify: Validate SSH
+    - name: Install display and media tools
+      ansible.builtin.dnf:
+        name: [firefox, python3-gobject, gtk4, libva-utils, wireplumber, bluez]
+        state: present
+        lock_timeout: 300
+    - name: Create locked TV account
+      ansible.builtin.user:
+        name: sofahelm
+        password_lock: true
+        groups: ''
+        create_home: true
+    - name: Create management directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - /etc/systemd/logind.conf.d
+        - /usr/local/lib/sofahelm
+        - /etc/xdg/autostart
+    - name: Keep external display awake while docked
+      ansible.builtin.copy:
+        dest: /etc/systemd/logind.conf.d/70-sofahelm.conf
+        mode: '0644'
+        content: |
+          [Login]
+          HandleLidSwitchDocked=ignore
+          HandleLidSwitchExternalPower=ignore
+          HandleLidSwitch=suspend
+    - name: Install endpoint
+      ansible.builtin.copy:
+        src: endpoint.py
+        dest: /usr/local/lib/sofahelm/endpoint.py
+        mode: '0755'
+    - name: Supervise the launcher during graphical sessions
+      ansible.builtin.copy:
+        dest: /etc/systemd/user/sofahelm.service
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=SofaHelm TV launcher
+          PartOf=graphical-session.target
+          ConditionUser=sofahelm
+          [Service]
+          ExecStart=/usr/local/lib/sofahelm/endpoint.py
+          Restart=on-failure
+          RestartSec=3
+          UMask=0077
+    - name: Register TV session startup
+      ansible.builtin.copy:
+        dest: /etc/xdg/autostart/sofahelm.desktop
+        mode: '0644'
+        content: |
+          [Desktop Entry]
+          Type=Application
+          Name=SofaHelm
+          Exec=/usr/bin/systemctl --user start sofahelm.service
+          OnlyShowIn=GNOME;
+    - name: Configure GDM for the dedicated account
+      ansible.builtin.lineinfile:
+        path: /etc/gdm/custom.conf
+        insertafter: '^\[daemon\]'
+        regexp: '^\s*{{ item.key }}\s*='
+        line: "{{ item.key }}={{ item.value }}"
+        backup: true
+      loop:
+        - {key: AutomaticLogin, value: sofahelm}
+        - {key: AutomaticLoginEnable, value: 'True'}
+
+  handlers:
+    - name: Validate SSH
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: true
+      notify: Reload SSH
+    - name: Reload SSH
+      ansible.builtin.systemd_service:
+        name: sshd
+        state: reloaded

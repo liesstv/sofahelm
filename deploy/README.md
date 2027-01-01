@@ -1,0 +1,21 @@
+# Fedora GNOME hardware pilot
+
+Run from an Ansible control machine. Use a fresh dedicated TV endpoint with GDM, SSH already limited to your management network, a verified host key and working public key sudo account. Verify a second independent key login before enabling the optional password restriction. Keep private inventory outside the repository.
+
+```ini
+[living]
+pilot ansible_host=tv.example.invalid ansible_user=operator sofahelm_hostname=sofahelm-living ansible_ssh_private_key_file=/absolute/path/to/key
+```
+
+Optional inventory group variables include a list of absolute controller paths in `sofahelm_public_keys` and boolean `sofahelm_key_verified`. The existing administrator home must have an initialized .ssh directory. Reserve the name sofahelm for a new locked unprivileged account. This playbook changes GDM automatic login and lid behavior on AC. Physical access gives desktop access. Keep the laptop ventilated.
+
+```sh
+ansible-playbook -i /private/inventory deploy/fedora.yml -K --limit pilot
+ansible-playbook -i /private/inventory deploy/fedora.yml -K --limit pilot
+```
+
+Expect zero changes on repeat. Review package health and reboot separately. Confirm the graphical login and inspect the user service with systemctl --user status sofahelm. On the controller use a trusted private terminal to open an SSH tunnel with local forwarding 127.0.0.1:18746 to 127.0.0.1:18746 on the laptop. Read the private file /run/user/UID/sofahelm.url as the TV user and open its link locally. Never share it or forward the port on other interfaces. Reopen the link after a page reload. The remote sends commands only. Acknowledgement does not prove playback.
+
+To return to manual login, set AutomaticLoginEnable=False in /etc/gdm/custom.conf, remove the SofaHelm autostart entry and lid drop-in, then reboot when safe. Disconnect HDMI before boot to use the internal screen. Preserve the administrator account and SSH access.
+
+After deployment run `ansible-playbook -i /private/inventory deploy/verify.yml -K --limit pilot` to check the running session. For an attended maintenance window after updates, adding `-e sofahelm_reboot=true` requests a reboot before the checks. Confirm console access, AC power and a tested recovery method first. Do not reboot during a package transaction.
