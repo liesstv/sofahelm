@@ -185,6 +185,7 @@ section button:nth-child(7) svg{width:24px}
 </div>
 <div class="line" id="volume"><button data-key="VolumeDown">Volume −</button><button data-key="Mute">Mute</button><button data-key="VolumeUp">Volume +</button></div>
 <main><section></section>
+<button id="cameraOverview" hidden>All cameras</button>
 <details id="cameraPanel" hidden><summary>Security cameras</summary>
 <p id="cameraNote" role="status">Choose a camera to show on TV.</p>
 <div id="cameraList" class="line" style="flex-wrap:wrap"></div>
@@ -378,7 +379,7 @@ function approval(data,app){
   el('logins').open=false
   for(const source of ['Amazon','Zitadel'])el('email'+source).value=''
  }
- el('cameraPanel').hidden=!member
+ el('cameraOverview').hidden=el('cameraPanel').hidden=!member
  el('surf').hidden=!enrolled
  if(!savingApps)applyApps(data.hidden||[])
  who.textContent=member||'Guest'
@@ -544,8 +545,13 @@ async function cameraAction(name){
    b.onclick=()=>cameraAction(camera)
    list.append(b)
   }
+  if(note.textContent.includes('on TV'))return
   note.textContent=list.children.length?'Choose a camera to show on TV.':'Waiting for cameras…'
  }catch{note.textContent='Camera service unavailable. Reopen to retry.'}
+}
+el('cameraOverview').onclick=()=>{
+ el('cameraPanel').open=true
+ cameraAction('All cameras')
 }
 el('cameraPanel').ontoggle=()=>{if(el('cameraPanel').open)cameraAction()}
 el('stopCamera').onclick=()=>cameraAction('')

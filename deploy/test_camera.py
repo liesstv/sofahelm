@@ -23,5 +23,22 @@ class RingTest(unittest.TestCase):
         v.observe(now)
         self.assertFalse(v.active())
 
+    def test_overview_returns_after_ring(self):
+        from camera_reader import ALL,mosaic
+        v=View("bell")
+        v.show(ALL)
+        expiry=v.until
+        publish(v,v.sequence,b"\xff\xd8broken","bell")
+        self.assertTrue(mosaic(["bell","a","b","c","d"],v.tiles).startswith(b"\xff\xd8"))
+        v.show("bell",True)
+        self.assertFalse(v.tiles)
+        v.until=0
+        self.assertEqual(v.active(),ALL)
+        self.assertEqual(v.until,expiry)
+        v.show("bell",True)
+        v.show("")
+        self.assertFalse(v.active())
+
+
 if __name__=="__main__":
     unittest.main()

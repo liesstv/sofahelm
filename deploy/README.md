@@ -189,7 +189,10 @@ any passkey prompt on your device. Never send passwords through TV text input.
 
 Set sofahelm_cameras to true on the Fedora endpoint. Reload the user
 systemd manager and start sofahelm-view.service for an existing session.
-Signed-in members can show an allowed camera for five minutes or dismiss
+Signed-in members can select All cameras for a labeled overview or open
+a single camera. A green dot indicates a recent frame and amber indicates
+a waiting feed. The overview resumes after a ring if time remains.
+Members can show a view for five minutes or dismiss
 it early. A new ring replaces the view for 25 seconds, including when
 guests are watching. Phones never receive the feed. The TV window does
 not stop the underlying player.

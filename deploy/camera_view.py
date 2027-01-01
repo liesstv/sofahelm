@@ -34,7 +34,7 @@ class Overlay:
             self.picture=Gtk.Picture()
             self.picture.set_can_shrink(True)
             self.picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-            self.picture.set_size_request(*( (640,480) if ring else (1040,640) ))
+            self.picture.set_size_request(*( (640,480) if ring else (1536,864) if name=="All cameras" else (1040,640) ))
             box.append(self.caption)
             box.append(self.picture)
             self.window.set_child(box)
