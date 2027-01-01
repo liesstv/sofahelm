@@ -111,4 +111,4 @@ This proves a compositor control mechanism only. The normal demo stays in browse
 
 ## Hardware pilot
 
-See the [Fedora GNOME Ansible deployment](deploy/README.md) for the experimental standalone launcher. It runs separately from the simulated controller.
+See the [Fedora GNOME Ansible deployment](deploy/README.md) for the experimental launcher with optional private phone pairing. It runs separately from the simulated controller.

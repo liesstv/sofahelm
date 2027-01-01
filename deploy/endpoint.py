@@ -1,5 +1,9 @@
 #!/usr/bin/python3
 """GNOME pilot. Remote access is restricted to an authenticated SSH tunnel."""
+import asyncio
+import json
+from urllib.parse import urlencode
+import aiohttp
 import hmac
 import os
 import pathlib
@@ -14,26 +18,35 @@ if pwd.getpwuid(os.getuid()).pw_name != "sofahelm":
 
 import gi
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk, GLib, Gdk
+from gi.repository import Gtk, GLib, Gdk, GdkPixbuf
 
 runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 token = secrets.token_urlsafe(32)
 actions = ["Viki", "Sound", "Home", "Mute"]
+config = pathlib.Path("/etc/sofahelm-sites.json")
+sites = json.loads(config.read_text()) if config.exists() else {}
+if sites:
+    assert all(url.startswith("https://") for url in sites.values())
+    actions.extend(["Jellyfin", "Photos"])
 player = None
 port = 18746
 
 
-def dispatch(name):
+def dispatch(name, text=""):
     global player
     if name == "Home":
         if player and player.poll() is None:
             player.terminate()
             threading.Thread(target=player.wait, daemon=True).start()
         window.present()
-    elif name == "Viki":
-        if not player or player.poll() is not None:
-            player = subprocess.Popen(["firefox", "--no-remote", "--kiosk",
-                                       "https://www.viki.com/"])
+    elif name in ("Viki", "Jellyfin", "Photos", "Search"):
+        url = {"Viki": "https://www.viki.com/", **sites}.get(name)
+        if name == "Search":
+            url = "https://www.viki.com/search?" + urlencode({"q": text})
+        if player and player.poll() is None:
+            player.terminate()
+            player.wait(timeout=4)
+        player = subprocess.Popen(["firefox", "--no-remote", "--kiosk", url])
     elif name == "Mute":
         subprocess.Popen(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
     elif name == "Sound":
@@ -76,8 +89,60 @@ document.querySelector('main').append(b)}</script>""")
         self.end_headers()
 
 
+def show_code(code):
+    if not code:
+        picture.clear()
+        caption.set_text("Connecting to room controller…")
+        return False
+    raw = subprocess.check_output(["qrencode", "-s", "7", "-o", "-"],
+                                  input=(sites["Hub"] + "/#" + code).encode())
+    loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+    loader.write(raw)
+    loader.close()
+    picture.set_from_pixbuf(loader.get_pixbuf())
+    caption.set_text("Scan to control this TV or search by phone")
+    return False
+
+
+async def run_agent():
+    credential = pathlib.Path("/etc/sofahelm.key").read_text().strip()
+    url = "wss://" + sites["Hub"].split("://")[1] + "/agent"
+    delay = 1
+    async with aiohttp.ClientSession() as client:
+        while True:
+            try:
+                async with client.ws_connect(url, heartbeat=15, max_msg_size=4096,
+                        headers={"Authorization": "Bearer " + credential}) as ws:
+                    delay = 1
+                    async for msg in ws:
+                        data = msg.json()
+                        if "qr" in data:
+                            GLib.idle_add(show_code, data["qr"])
+                            continue
+                        loop = asyncio.get_running_loop()
+                        done = loop.create_future()
+
+                        def handle(event=data, result=done):
+                            ok = False
+                            try:
+                                if event["action"] in actions + ["Search"]:
+                                    dispatch(event["action"], event.get("text", ""))
+                                    ok = True
+                            finally:
+                                loop.call_soon_threadsafe(result.set_result, ok)
+                            return False
+
+                        GLib.idle_add(handle)
+                        await ws.send_json({"id": data["id"], "ok": await done})
+            except (aiohttp.ClientError, OSError, ValueError, TypeError):
+                pass
+            GLib.idle_add(show_code, None)
+            await asyncio.sleep(delay)
+            delay = min(30, delay * 2)
+
+
 def activate(app):
-    global window
+    global window, picture, caption
     window = Gtk.ApplicationWindow(application=app, title="SofaHelm")
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=28,
                   halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
@@ -91,7 +156,18 @@ def activate(app):
         button.connect("clicked", lambda _, n=name: dispatch(n))
         box.append(button)
     window.connect("close-request", lambda *_: True)
-    window.set_child(box)
+    row = Gtk.Box(spacing=90, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+    row.append(box)
+    if "Hub" in sites:
+        phone = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
+                        valign=Gtk.Align.CENTER)
+        picture = Gtk.Image(pixel_size=350)
+        caption = Gtk.Label(label="Connecting to room controller…")
+        phone.append(picture)
+        phone.append(caption)
+        row.append(phone)
+        threading.Thread(target=lambda: asyncio.run(run_agent()), daemon=True).start()
+    window.set_child(row)
     keys = Gtk.EventControllerKey()
     keys.connect("key-pressed", lambda _, k, *args: dispatch("Home") if k == Gdk.KEY_Escape else False)
     window.add_controller(keys)

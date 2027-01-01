@@ -19,3 +19,20 @@ Expect zero changes on repeat. Review package health and reboot separately. Conf
 To return to manual login, set AutomaticLoginEnable=False in /etc/gdm/custom.conf, remove the SofaHelm autostart entry and lid drop-in, then reboot when safe. Disconnect HDMI before boot to use the internal screen. Preserve the administrator account and SSH access.
 
 After deployment run `ansible-playbook -i /private/inventory deploy/verify.yml -K --limit pilot` to check the running session. For an attended maintenance window after updates, adding `-e sofahelm_reboot=true` requests a reboot before the checks. Confirm console access, AC power and a tested recovery method first. Do not reboot during a package transaction.
+
+## Private phone control with one enrolled room
+
+Use a dedicated Debian guest with python3-aiohttp and a private TLS reverse proxy. Permit TCP 8080 only from the proxy before starting the controller. Enable WebSocket upgrades, force HTTPS and restrict the host to home networks. The guest trusts its proxy. No public ingress or public runner is needed.
+
+Copy hub.py, phone.html, sofahelm-hub.service and install-hub.sh together. Run `sh install-hub.sh` as root in that directory. The script preserves the 48-byte random room secret on upgrades. Transfer /etc/sofahelm.key through an authenticated private channel to the endpoint after account creation, owner root, group sofahelm, mode 0640. Never put its value in inventory, command arguments or logs. Configure the private inventory before applying the endpoint again.
+
+```yaml
+sofahelm_sites:
+  Hub: https://remote.example.invalid
+  Jellyfin: https://media.example.invalid
+  Photos: https://photos.example.invalid
+```
+
+Restart the graphical user service after updates. The endpoint initiates /agent over WSS and retries after outages. Scan the launcher QR to open the mobile remote. The fragment is consumed once and expires within two minutes. Anyone who can see the code can pair. Up to eight sessions last eight hours each. Restarting the hub revokes them. The unpaired URL alone grants no control. For a lost device credential replace the key on both sides and restart both services.
+
+Use the phone keyboard microphone or type, review the query and press Search on TV. The submitted search goes to Viki and can appear in browser history. Photos opens the configured web app. Authentication and album selection remain local to that app. The TV acknowledges app dispatch, not playback. Run `python3 -m unittest test_hub` in this directory for the isolated pairing and command test.

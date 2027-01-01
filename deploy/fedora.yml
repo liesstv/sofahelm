@@ -34,7 +34,7 @@
       notify: Validate SSH
     - name: Install display and media tools
       ansible.builtin.dnf:
-        name: [firefox, python3-gobject, gtk4, libva-utils, wireplumber, bluez]
+        name: [firefox, python3-gobject, gtk4, libva-utils, wireplumber, bluez, python3-aiohttp, qrencode]
         state: present
         lock_timeout: 300
     - name: Create locked TV account
@@ -61,6 +61,12 @@
           HandleLidSwitchDocked=ignore
           HandleLidSwitchExternalPower=ignore
           HandleLidSwitch=suspend
+    - name: Configure the enrolled room
+      ansible.builtin.copy:
+        content: "{{ sofahelm_sites | to_json }}"
+        dest: /etc/sofahelm-sites.json
+        mode: '0644'
+      when: sofahelm_sites is defined
     - name: Install endpoint
       ansible.builtin.copy:
         src: endpoint.py

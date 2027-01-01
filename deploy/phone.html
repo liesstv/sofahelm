@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SofaHelm · Living room</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1922;color:#effbf9;font:17px system-ui;margin:0 auto;max-width:510px;padding:32px 22px}
+small{color:#74dbc4;letter-spacing:.16em;font-weight:650}h1{font-size:36px;margin:8px 0 20px}
+section{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button,input{font:inherit;border:0;border-radius:16px;padding:20px 12px;background:#203747;color:white;width:100%}
+button:active{background:#397572}button:disabled{opacity:.55}form{margin:28px 0}
+input{margin:10px 0;background:#122834;border:1px solid #55747e}
+form button,section button:first-child{background:#8ae6cd;color:#0b2528;font-weight:bold}
+p{color:#afc5ca;line-height:1.5}output{display:block;margin-bottom:22px;color:#a6e8d7}
+</style>
+<small>SOFAHELM</small><h1>Living room</h1>
+<output aria-live="polite">Connecting…</output>
+<section></section>
+<form><label for="q">Search Viki</label>
+<input id="q" maxlength="160" autocomplete="off" required placeholder="Type or dictate on your phone">
+<button>Search on TV</button><p>Use the microphone on your keyboard for dictation. Your keyboard’s privacy settings apply.</p></form>
+<script>
+const out=document.querySelector('output'),q=document.querySelector('input')
+let key=sessionStorage.getItem('session'),ticket=location.hash.slice(1)
+history.replaceState(null,'','/')
+async function post(path,bearer,data){
+ return fetch(path,{method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:JSON.stringify(data)})
+}
+async function send(action,text=''){
+ try{
+ const r=await post('/control',key,{action,text})
+ out.textContent=r.ok?'TV accepted '+action:r.status===403?'Scan the current TV code to pair.':'TV unavailable. Try again.'
+ if(r.ok)q.value=''
+ }catch{out.textContent='Connection lost. Try again.'}
+}
+for(const name of ['Home','Mute','Viki','Jellyfin','Photos','Sound']){
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>send(name);document.querySelector('section').append(b)
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();if(q.value.trim())send('Search',q.value.trim())}
+async function pair(){
+ if(ticket){
+ const r=await post('/pair',ticket,{})
+ if(r.ok){key=(await r.json()).key;sessionStorage.setItem('session',key);q.focus()}
+ else{out.textContent='Code expired. Scan again.';return}
+ }
+ out.textContent=key?'Paired for this session':'Scan the QR code on your TV to pair.'
+}
+pair().catch(()=>out.textContent='Unable to pair. Scan again.')
+</script></html>

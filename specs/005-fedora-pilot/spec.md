@@ -7,3 +7,7 @@ As a household operator I can reproduce the first endpoint on another existing F
 * Allow keyboard selection and an authenticated loopback browser remote. Reject unauthenticated mutations. Opening Viki starts a fixed Firefox kiosk and Home terminates only the owned browser. Verify the visible result independently.
 * After reboot require unattended disk unlock, verified host key, automatic graphical session and a fresh remote token. A broken SSH tunnel must leave the keyboard usable.
 * No central enrollment, user account login to streaming services, or changes to boot security are implied.
+
+## Enrolled pilot extension
+
+With a private controller explicitly provisioned, scan the visible HDMI code and open the room remote. Reject expired and replayed codes, anonymous commands and unsupported actions. Submit a Viki search from the phone and verify the visible result. Launch configured media sites and return Home. Restart the controller and verify a new code works without touching the laptop. Keep simulated agents isolated.

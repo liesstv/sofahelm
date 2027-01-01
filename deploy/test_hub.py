@@ -1,0 +1,40 @@
+"""Run in the deployment directory with python3 -m unittest test_hub."""
+import unittest
+from unittest.mock import patch
+from aiohttp.test_utils import AioHTTPTestCase
+
+with patch("pathlib.Path.read_text", return_value="x" * 64):
+    import hub
+
+
+class TestHub(AioHTTPTestCase):
+    async def get_application(self):
+        return hub.app
+
+    async def test_room(self):
+        import asyncio
+        def header(key):
+            return {"Authorization": "Bearer " + key}
+
+        self.assertEqual((await self.client.get("/agent")).status, 403)
+        ws = await self.client.ws_connect("/agent", headers=header(hub.secret))
+        code = (await ws.receive_json())["qr"]
+        hub.ticket = (code, 0)
+        self.assertEqual((await self.client.post("/pair", headers=header(code))).status, 403)
+        await hub.rotate(hub.socket)
+        code = (await ws.receive_json())["qr"]
+        claim = await self.client.post("/pair", headers=header(code))
+        self.assertEqual(claim.status, 200)
+        key = (await claim.json())["key"]
+        self.assertNotEqual(code, (await ws.receive_json())["qr"])
+        self.assertEqual((await self.client.post("/pair", headers=header(code))).status, 403)
+        self.assertEqual((await self.client.post("/control")).status, 403)
+        self.assertEqual((await self.client.post("/control", headers=header(key),
+                                                json={"action": "unsupported"})).status, 400)
+        request = asyncio.ensure_future(self.client.post("/control", headers=header(key),
+                                                        json={"action": "Home"}))
+        event = await asyncio.wait_for(ws.receive_json(), 2)
+        self.assertEqual(event["action"], "Home")
+        await ws.send_json({"id": event["id"], "ok": True})
+        self.assertEqual((await request).status, 204)
+        await ws.close()

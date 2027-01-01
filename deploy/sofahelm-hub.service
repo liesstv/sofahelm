@@ -1,0 +1,14 @@
+[Unit]
+Description=SofaHelm room controller
+After=network-online.target
+[Service]
+User=sofahelm
+ExecStart=/usr/bin/python3 /opt/sofahelm/hub.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+[Install]
+WantedBy=multi-user.target
