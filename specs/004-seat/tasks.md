@@ -1,0 +1,3 @@
+- [ ] S01 Add fixture tests for S1 and S2 before writing the seat probe.
+- [ ] S02 Implement fixed operations and read-back verification in internal/seat.
+- [ ] S03 Run actual Sway in an isolated CI job and ensure no controller dependency.
