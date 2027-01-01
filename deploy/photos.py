@@ -37,7 +37,7 @@ def candidates(assets):
         if re.search(r"screenshot|screen[ _-]?shot|screen capture|captura de pantalla|receipt|document scan", name, re.I):
             continue
         w, h = a.get("width") or 0, a.get("height") or 0
-        if w and h and (min(w, h) < 600 or max(w, h) > 2.4 * min(w, h)):
+        if w and h and (min(w, h) < 600 or h > 2.4*w or w > 6*h):
             continue
         day = (a.get("localDateTime") or a["id"])[:10]
         if day not in days:
@@ -136,13 +136,14 @@ async def preview(mode):
                                          "X-Frame-Caption": quote(caption(details), safe="")})
 
 
+review_config = Path("/etc/sofahelm-review.json")
 write_key = Path("/etc/sofahelm-frame-write.key")
 
 
 async def update_frame(asset, action):
     """Only the paired action handler supplies an ID, from the room agent."""
     fields = {"FavoritePhoto": {"isFavorite": True}, "ArchivePhoto": {"visibility": "archive"}}
-    if action not in fields or not write_key.exists():
+    if action != "ReviewPhoto" and (action not in fields or not write_key.exists()):
         raise web.HTTPForbidden()
     asset = str(UUID(asset))
     conf = json.loads(config.read_text())
@@ -156,6 +157,18 @@ async def update_frame(asset, action):
             before = await response.json()
             if before.get("id") != asset or not eligible(before, "timeline"):
                 raise web.HTTPConflict()
+        if action == "ReviewPhoto":
+            review = json.loads(review_config.read_text())
+            album = str(UUID(review["album"]))
+            endpoint = conf["url"].rstrip("/") + "/api/albums/" + album + "/assets"
+            async with client.put(endpoint, headers={"x-api-key": review["key"]},
+                                  json={"ids":[asset]}, allow_redirects=False) as response:
+                if response.status != 200:
+                    raise web.HTTPBadGateway()
+                result, = await response.json()
+                if result.get("id") != asset or not (result.get("success") or result.get("error") == "duplicate"):
+                    raise web.HTTPBadGateway()
+            return
         async with client.put(url, headers={"x-api-key": write_key.read_text().strip()},
                               json=fields[action], allow_redirects=False) as response:
             if response.status != 200:

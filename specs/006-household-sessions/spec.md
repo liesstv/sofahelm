@@ -1,7 +1,6 @@
 # Household sessions and guests
 
-Draft for discussion. The pilot currently supports a single approving browser.
-This design changes who can use a room and requires a migration before rollout.
+The pilot implements Zitadel phone profiles, guest entry and a temporary Kids picker. Separate per-member TV cookies, restricted guest permissions and verified provider viewer selection remain proposed.
 
 ## P1 · Use the TV without joining the household
 
@@ -12,9 +11,9 @@ End the temporary browser and clear guest history on Home, switch or timeout.
 
 | App | Current browser | Proposed guest experience |
 | --- | --- | --- |
-| Watch, Immich, Games, Lingopie | Separate saved or temporary Chromium | Fresh session. Offer provider login if required |
+| Watch, Immich, Games, Lingopie | Saved or temporary Chromium | Fresh session. Offer provider login if required |
 | Netflix, Viki | Shared Firefox | Dedicated household login per app where enabled. Prefer configured Guest profile when supported |
-| Jellyfin | Shared Firefox | Temporary Firefox profile or personal login |
+| Jellyfin | Chromium | Temporary Firefox profile or personal login |
 | Gamepad invite | Limited controller | Keep limited to one player slot |
 
 Validate anonymous playback per provider. Never promise free access to paid content.

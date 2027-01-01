@@ -24,7 +24,7 @@ After deployment run `ansible-playbook -i /private/inventory deploy/verify.yml -
 
 Use a dedicated Debian guest with python3-aiohttp and a private TLS reverse proxy. Permit TCP 8080 only from the proxy before starting the controller. Enable WebSocket upgrades, force HTTPS and restrict the host to home networks. The guest trusts its proxy. No public ingress or public runner is needed.
 
-Copy hub.py, approvals.py, photos.py, phone.html, sofahelm-hub.service and install-hub.sh together. Run `sh install-hub.sh` as root in that directory. The script preserves the 48-byte random room secret on upgrades. Transfer /etc/sofahelm.key through an authenticated private channel to the endpoint after account creation, owner root, group sofahelm, mode 0640. Never put its value in inventory, command arguments or logs. Configure the private inventory before applying the endpoint again.
+Copy hub.py, approvals.py, identity.py, kids.py, photos.py, phone.html, sofahelm-hub.service and install-hub.sh together. Run `sh install-hub.sh` as root in that directory. The script preserves the 48-byte random room secret on upgrades. Transfer /etc/sofahelm.key through an authenticated private channel to the endpoint after account creation, owner root, group sofahelm, mode 0640. Never put its value in inventory, command arguments or logs. Configure the private inventory before applying the endpoint again.
 
 ```yaml
 sofahelm_sites:
@@ -41,7 +41,7 @@ Use the phone keyboard microphone or type, review the query and press Search on 
 
 ## Phone navigation
 
-Launching a site switches the paired phone to Remote. Apps returns to the app list without closing the site. Home stops the entire Firefox user service. On the launcher, arrows move the highlighted button and Select activates it. Next and Previous use browser tab order. Volume and mute use the GNOME media keys.
+Launching a site switches the paired phone to Remote. Apps returns to the app list without closing the site. Home stops the active browser service. On the launcher, arrows move the highlighted button and Select activates it. Next and Previous use browser tab order. Volume and mute use the GNOME media keys.
 
 The GNOME session requires Mutter remote desktop input and AT-SPI accessibility. The agent checks the active window against the player service’s main PID or its dedicated cgroup before sending browser input. Touchpad gestures use relative motion. Tap for a left click. Send text inserts printable characters into the focused field. Never send passwords, codes or payment data through this tool. Use the service's own authentication flow.
 
@@ -55,7 +55,7 @@ Volume and mute use GNOME media keys to show the shell's native volume bar above
 
 ### Watch and Immich
 
-Watch, Photos (Immich), Games and Lingopie each have a saved Chromium profile. Choose **Open a guest session** to use a temporary profile instead. Switching users closes the current browser. A provider can still require a fresh sign-in.
+Watch, Photos (Immich), Games and Jellyfin share the owner Chromium profile for Zitadel single sign-on. Lingopie has its own saved Chromium profile. Netflix and Viki keep the legacy Firefox profile. Choose **Open a guest session** to use a temporary profile instead. Switching users closes the current browser. A provider can still require a fresh sign-in.
 
 Use the remote touchpad to select the identity provider. In Immich choose the configured OAuth sign-in button. Enter your login name using the TV text field. If your provider offers a passkey, choose the phone or another device in the browser prompt. Use Bluetooth and the phone camera to complete the browser's challenge. This QR is separate from room pairing. The remote does not relay passkeys or sign-in codes. Support depends on the browser, phone and identity provider.
 
@@ -107,8 +107,52 @@ Run `python3 tests/pilot_gamepad.py` from the repository root with Playwright Ch
 
 ### Phone approval and idle display
 
-Run `sudo -u sofahelm python3 enroll-phone.py` on the controller from a private terminal. Enter the single-use code under **Phone approval** on the paired HTTPS remote within 48 hours. Enrollment replaces the previous approving browser and lasts 90 days. Keep that remote open to receive requests. A request expires after 45 seconds. To revoke enrollment, remove the phone record in /var/lib/sofahelm-approval and invalidate any outstanding setup file.
+Install python3-jwt and python3-cryptography on the hub. Register a confidential Zitadel web client using the authorization code grant, Basic client authentication, RS256 and an exact HTTPS callback at /oidc/callback. Set /etc/sofahelm-oidc.json to root:sofahelm mode 0640 with issuer (no trailing slash), redirect (full callback URL), client, secret and members. The members object maps stable Zitadel subject IDs to objects with name and role. Only the owner role can approve existing saved sessions. Do not assign this role to users who should not share the same TV accounts. Without configuration, guest pairing remains available.
 
-After 90 seconds without phone activity the TV can cover an app with the photo frame. **Resume app** returns to the existing window and asks for approval again for saved profiles. Supported players pause and resume only if previously playing. Home closes the browser.
+An owner tapping a saved app or Resume on a signed-in remote opens it directly. Requests from other phones or the TV still prompt for approval.
+
+Scan the room code and choose Sign in with Zitadel. Remembered browsers skip the chooser on future scans for up to 90 days. Sign out revokes that device on the hub. In allowlist mode, removing a subject from members withdraws profile access. The room still requires pairing independently. Approval prompts last 45 seconds. Sign-out does not close a running TV app.
+
+Kids opens a temporary picker without signing out. Its optional /etc/sofahelm-kids.json maps opaque IDs to objects with app, title, rating and route. See kids.py for accepted routes and ratings. The list is a snapshot. This UI does not restrict the underlying account, recommendations or other remotes. The TV shows up to twelve titles. Games opens the full RomM library. No child content controls are implied.
+
+After 90 seconds without phone activity the TV can cover an app with the photo frame. **Resume app** returns to the existing window and requests approval for saved profiles only when the caller lacks owner access. Supported players pause and resume only if previously playing. Home closes the browser.
 
 Frame settings persist per TV. Optional house data comes from the separate house.py timer. Keep Home Assistant credentials readable only by its service account. Solar value estimates gross generation at $0.192 per kWh. Actual bill savings depend on consumption and export credits.
+
+### Optional owner sign-in assistance
+
+Add a login field to the authorized owner in the private controller config. The TV receives it only for approved launches. A short-lived helper scoped to the configured HTTPS issuer fills an empty loginName field and submits Continue. Identity confirmation and passkeys remain with Zitadel. The owner Chromium profile reuses the existing Games data directory. A provider may require a new login even with shared cookies. Keep the TV account and the controller configuration private.
+
+Point Lingopie at the signed-in catalog route for the desired language. The bundled extension gives non-focusable show cards keyboard navigation. The Games helper dismisses recognized RomM version banners. GNOME shortcut inhibition is denied in the TV session.
+
+### Photo review
+
+Create a private Immich album and an API key with only albumAsset.create. Store the album UUID as album and the credential as key in /etc/sofahelm-review.json on the controller, owner root, group sofahelm, mode 0640. Recommend deletion adds the current verified frame asset to that album. It does not change the asset visibility or delete anything. Repeated recommendations are safe. Removing a photo from the album removes the recommendation.
+
+### Room setup and optional services
+
+Set household to true in the private OIDC config only when every interactive
+account at the issuer may use the remote, including test accounts. Unlisted
+subjects get the member role. Choose my apps stores hidden button names per
+profile. A default hidden list in the member record applies until first save.
+Button visibility is a preference and does not authorize or block a service.
+
+Add Music as the full Jellyfin web library URL with the music topParentId,
+collectionType=music and tab=5 for Songs. Music and Prime Video use the owner
+Chromium storage. Amazon authentication is separate from Zitadel. Set Prime
+to the Prime Video site and Nebula to its /login/scan route. Nebula uses a
+dedicated saved profile. Keep account secrets out of inventories.
+
+Channel surf is available to the owner. It rotates services using links in
+the room history plus an optional list of Jellyfin movies stored as
+/etc/sofahelm-channels.json. Each entry has app, title and route. Jellyfin
+routes use the same validation as the Kids catalog. Previous revisits the
+preceding pick. A service may still require choosing a viewer or pressing Play.
+
+On the host gamepad, Controllers and browser Back release held inputs while
+retaining the player's slot. Use Invite player for a separate controller-only
+QR. Invited phones cannot access the host's pairing key.
+
+The frame defaults to 306-pixel pairing codes. Photo motion pans wide
+panoramas and gently zooms every third ordinary slide. The photo renderer
+keeps status and pairing overlays stationary.

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import secrets
+import subprocess
 from urllib.parse import urlsplit
 
 from gi.repository import Atspi, Gio, GLib
@@ -56,6 +57,8 @@ def route_for(app, origin, uri):
     if urlsplit(origin)[:2] != url[:2] or url.scheme != "https":
         return ""
     patterns = {
+        "Nebula": r"/videos/[\w-]+",
+        "Lingopie": r"/app/show/\d+/episode/\d+",
         "Netflix": r"/watch/\d+",
         "Viki": r"/(?:[a-z]{2}/)?videos/[\w-]+",
         "Watch": r"/[\w./~-]+",
@@ -209,7 +212,7 @@ def timeline(app, origin, action, text=""):
     """Use the managed browser's own MPRIS clock, in microseconds."""
     import hashlib
 
-    if app not in ("Netflix", "Viki", "Jellyfin", "Watch", "Lingopie"):
+    if app not in ("Netflix", "Viki", "Jellyfin", "Watch", "Lingopie", "Nebula", "Prime"):
         return False
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     db = "org.freedesktop.DBus"
@@ -229,6 +232,9 @@ def timeline(app, origin, action, text=""):
             None,
         ).unpack()
 
+    main_pid = subprocess.run(
+        ["systemctl","--user","show","--value","-p","MainPID","sofahelm-player.service"],
+        capture_output=True,text=True,timeout=2).stdout.strip()
     for name in call(db, db, "ListNames")[0]:
         if not name.startswith("org.mpris.MediaPlayer2."):
             continue
@@ -236,7 +242,7 @@ def timeline(app, origin, action, text=""):
             0
         ]
         if (
-            not Path(f"/proc/{pid}/cgroup")
+            str(pid) != main_pid and not Path(f"/proc/{pid}/cgroup")
             .read_text()
             .strip()
             .endswith("/sofahelm-player.service")

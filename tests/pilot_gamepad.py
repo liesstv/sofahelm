@@ -28,7 +28,8 @@ with sync_playwright() as pw:
         p.route_web_socket("**/gamepad", pad)
         p.goto("https://room.invalid/#" + ("play-demo" if guest else "demo"))
         if not guest:
-            p.get_by_text("Games", exact=True).click(timeout=3000)
+            p.click("#asGuest",timeout=3000)
+            p.get_by_role("button", name="Games", exact=True).click(timeout=3000)
             p.click("#usePad", timeout=3000)
         else:
             assert not p.locator("nav").is_visible()
@@ -42,4 +43,14 @@ with sync_playwright() as pw:
             assert p.locator("#gamepad").evaluate(
                 "(d)=>d.scrollHeight<=d.clientHeight && d.scrollWidth<=d.clientWidth"
             )
+        p.go_back()
+        p.locator("#gamepad").wait_for(state="hidden",timeout=3000)
+        if not guest:
+            assert p.is_visible("#devices") and p.is_visible('[data-key="InvitePlayer"]')
+            assert p.evaluate("sessionStorage.getItem('session')") == "test"
+            p.click("#usePad",timeout=3000)
+            p.click("#leavePad",timeout=3000)
+            p.locator("#devices").wait_for(timeout=3000)
+        else:
+            assert not p.is_visible("#devices")
         p.close()

@@ -11,7 +11,45 @@ from urllib.parse import unquote
 
 import aiohttp
 from PIL import Image, ImageOps, ImageFilter
-from gi.repository import Gtk, GLib, Gdk
+import gi
+gi.require_version("Graphene", "1.0")
+from gi.repository import Gtk, GLib, Gdk, Graphene
+
+
+class Slide(Gtk.Widget):
+    """Draw a single GPU texture. All status overlays remain stationary."""
+    def __init__(self):
+        super().__init__(hexpand=True, vexpand=True)
+        self.set_overflow(Gtk.Overflow.HIDDEN)
+        self.texture = None
+        self.progress = 0
+        self.animate = False
+        self.moving = False
+
+    def set_paintable(self, texture):
+        self.texture = texture
+        self.progress = 0
+        self.moving = self.animate = False
+        self.queue_draw()
+
+    def do_snapshot(self, snapshot):
+        if self.texture is None:
+            return
+        width, height = self.get_width(), self.get_height()
+        ratio = self.texture.get_width()/self.texture.get_height()
+        u = self.progress
+        t = u*u*(3-2*u)
+        if ratio >= 2.2:
+            w = max(width, height*ratio) if self.animate else width
+            h = w/ratio
+            x = (width-w)*t
+        else:
+            w = width*(1+.04*t)
+            h = height*(1+.04*t)
+            x = (width-w)*.5
+        bounds = Graphene.Rect()
+        bounds.init(x, (height-h)/2, w, h)
+        snapshot.append_texture(self.texture, bounds)
 
 
 class Frame(Gtk.Overlay):
@@ -34,7 +72,7 @@ class Frame(Gtk.Overlay):
         )
         self.set_child(self.slides)
         self.images = [
-            Gtk.Picture(can_shrink=True, content_fit=Gtk.ContentFit.COVER)
+            Slide()
             for _ in range(2)
         ]
         for image in self.images:
@@ -66,7 +104,7 @@ class Frame(Gtk.Overlay):
         self.caption.add_css_class("photo-caption")
         self.add_overlay(self.caption)
         self.qr = Gtk.Image(
-            pixel_size=218,
+            pixel_size=306,
             halign=Gtk.Align.END,
             valign=Gtk.Align.END,
             margin_end=64,
@@ -74,7 +112,7 @@ class Frame(Gtk.Overlay):
         )
         self.add_overlay(self.qr)
         self.options = dict.fromkeys(
-            ("clock", "photo", "weather", "rain", "solar", "qr"), True
+            ("clock", "photo", "weather", "rain", "solar", "qr", "motion"), True
         )
         self.path = Path.home() / ".local/state/sofahelm/frame.json"
         try:
@@ -107,7 +145,27 @@ class Frame(Gtk.Overlay):
         self.refresh_info()
         self.refresh_house()
         GLib.timeout_add_seconds(180, self.refresh_house)
+        self.slide_count = 0
+        self.last_motion = time.monotonic()
+        GLib.timeout_add(40, self.move_slide)
         GLib.timeout_add_seconds(1, self.tick)
+
+    def move_slide(self):
+        now = time.monotonic()
+        elapsed = min(.1, now-self.last_motion)
+        self.last_motion = now
+        slide = self.slides.get_visible_child()
+        if not self.active or not slide or not slide.moving:
+            return True
+        if not self.options["motion"]:
+            slide.progress = 0
+            slide.animate = slide.moving = False
+            slide.queue_draw()
+        elif not self.paused and self.get_mapped():
+            slide.progress = min(1, slide.progress+elapsed/28)
+            slide.moving = slide.progress < 1
+            slide.queue_draw()
+        return True
 
     def settings(self, text=None):
         if text is not None:
@@ -264,6 +322,9 @@ class Frame(Gtk.Overlay):
                 src, caption, asset = src
                 with Image.open(src) as raw:
                     photo = ImageOps.exif_transpose(raw).convert("RGB")
+                panorama = None
+                if photo.width >= 2.2*photo.height:
+                    panorama = ImageOps.contain(photo, (4096,1080))
                 size = (1920, 1080)
                 back = ImageOps.fit(photo, (384, 216)).filter(
                     ImageFilter.GaussianBlur(16)
@@ -274,6 +335,8 @@ class Frame(Gtk.Overlay):
                     photo, ((1920 - photo.width) // 2, (1080 - photo.height) // 2)
                 )
                 buf = BytesIO()
+                if panorama:
+                    canvas = panorama
                 canvas.save(buf, "JPEG", quality=91)
                 result = buf.getvalue(), caption, asset
         finally:
@@ -299,6 +362,9 @@ class Frame(Gtk.Overlay):
         data, caption, _ = self.history[self.index]
         self.refresh_info()
         image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
+        self.slide_count += 1
+        image.moving = image.animate = self.options["motion"] and (
+            image.texture.get_width() >= 2.2*image.texture.get_height() or self.slide_count%3 == 0)
         self.slides.set_visible_child(image)
         print("Immich preview displayed", flush=True)
 

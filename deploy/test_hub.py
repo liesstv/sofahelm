@@ -38,6 +38,20 @@ class TestHub(AioHTTPTestCase):
         self.assertEqual((await self.client.post("/control")).status, 403)
         self.assertEqual((await self.client.post("/control", headers=header(key),
                                                 json={"action": "unsupported"})).status, 400)
+        from unittest.mock import AsyncMock
+        with patch.object(hub, "agent_request", AsyncMock(return_value=True)) as agent:
+            guest = await self.client.post("/control", headers=header(key), json={"action":"Lingopie"})
+            self.assertFalse((await guest.json())["enrolled"])
+            agent.assert_not_called()
+            with patch.object(hub.identity, "enrolled", return_value=True):
+                for app in hub.approvals.protected:
+                    direct = await self.client.post("/control", headers=header(key), json={"action":app})
+                    self.assertEqual(direct.status, 204)
+                    agent.assert_called_with("OpenSaved", app, None)
+                    self.assertIsNone(hub.approvals.pending)
+                agent.side_effect = [{"locked":"Lingopie"}, True]
+                resume = await self.client.post("/control", headers=header(key), json={"action":"ReturnApp"})
+                self.assertEqual(await resume.json(), {"opened":"Lingopie"})
         for action, text in [("Move", "[999,0]"), ("Move", "[true,5]"), ("Move", "bad"),
                              ("Type", "test\n"), ("Sound", "")]:
             response = await self.client.post("/control", headers=header(key),
@@ -135,6 +149,14 @@ class TestFrameActions(unittest.IsolatedAsyncioTestCase):
                 client.put.assert_called_with("https://room.invalid/api/assets/"+asset,
                                                headers={"x-api-key":"write"}, json=fields, allow_redirects=False)
 
+            with patch.object(photos, "review_config") as review:
+                album = "36d5cb04-a23e-489a-aee3-c790f8d6c2c6"
+                review.read_text.return_value = '{"album":"'+album+'","key":"add"}'
+                saved.json.return_value = [{"id":asset, "success":True}]
+                await photos.update_frame(asset,"ReviewPhoto")
+                client.put.assert_called_with("https://room.invalid/api/albums/"+album+"/assets",
+                                               headers={"x-api-key":"add"},json={"ids":[asset]},allow_redirects=False)
+
 
 class TestGuest(AioHTTPTestCase):
     async def get_application(self):
@@ -200,13 +222,9 @@ class TestUnlock(unittest.TestCase):
         from types import SimpleNamespace
         from aiohttp import web
         a=hub.approvals
-        with tempfile.TemporaryDirectory() as tmp, patch.object(a,"state",Path(tmp)), patch.object(a,"pending",None):
-            (a.state/"setup").write_text(json.dumps({"hash":a.digest("DEMO"),"expires":time.time()+30}))
-            response=a.enroll("demo")
-            owner=SimpleNamespace(cookies={a.cookie:response.cookies[a.cookie].value})
-            other=SimpleNamespace(cookies={})
-            with self.assertRaises(web.HTTPForbidden):
-                a.enroll("demo")
+        owner=SimpleNamespace(cookies={"test":"yes"})
+        other=SimpleNamespace(cookies={})
+        with patch.object(a.identity,"profile",lambda r: {"role":"owner","name":"test"} if r is owner else None), patch.object(a,"pending",None):
             for app in a.protected:
                 a.ask(app)
                 code=json.loads(a.status(owner).body)["id"]
@@ -216,3 +234,63 @@ class TestUnlock(unittest.TestCase):
                 self.assertEqual(a.decide(owner,code),app)
                 with self.assertRaises(web.HTTPConflict):
                     a.decide(owner,code)
+
+class TestLogin(unittest.IsolatedAsyncioTestCase):
+    async def test_membership_and_replay(self):
+        import json,tempfile,time
+        from urllib.parse import urlsplit, parse_qs
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from aiohttp import web
+        i=hub.identity
+        cfg=dict(client="demo",issuer="https://example.org",redirect="https://room.invalid/oidc/callback",
+                 members={"1":dict(name="Owner",role="owner")})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(i,"config",Path(tmp)/"cfg"), patch.object(i,"database",Path(tmp)/"db"):
+            i.config.write_text(json.dumps(cfg))
+            for sub in ["2","1"]:
+                start=i.start("room")
+                args=parse_qs(urlsplit(json.loads(start.body)["url"]).query)
+                self.assertEqual(args["code_challenge_method"],["S256"])
+                req=SimpleNamespace(query={"state":args["state"][0],"code":"code"},cookies={})
+                rooms={"room":time.monotonic()+30}
+                with self.assertRaises(web.HTTPSeeOther) as bad:
+                    await i.callback(req,rooms)
+                self.assertIn("failed",bad.exception.location)
+                req.cookies[i.flow_cookie]=start.cookies[i.flow_cookie].value
+                with patch.object(i,"exchange",AsyncMock(return_value=sub)),self.assertRaises(web.HTTPSeeOther) as done:
+                    await i.callback(req,rooms)
+                if sub=="2":
+                    self.assertIn("denied",done.exception.location)
+                    continue
+                req.cookies[i.cookie]=done.exception.cookies[i.cookie].value
+                self.assertTrue(i.enrolled(req))
+                with self.assertRaises(web.HTTPSeeOther) as replay:
+                    await i.callback(req,rooms)
+                self.assertIn("failed",replay.exception.location)
+                i.signout(req)
+                self.assertFalse(i.enrolled(req))
+
+    async def test_household_preferences(self):
+        import json, tempfile, time
+        from pathlib import Path
+        from types import SimpleNamespace
+        i = hub.identity
+        with tempfile.TemporaryDirectory() as tmp, patch.object(i,"config",Path(tmp)/"cfg"), patch.object(i,"database",Path(tmp)/"db"):
+            i.config.write_text(json.dumps(dict(issuer="https://room.invalid",members={"a":{"role":"owner","name":"A"}},household=True)))
+            db=i.connect()
+            with db:
+                for sub in ("a","b"):
+                    db.execute("INSERT INTO profiles VALUES (?,?,?)",(sub,"https://room.invalid",sub))
+                    db.execute("INSERT INTO devices VALUES (?,?,?)",(i.digest(sub),sub,time.time()+100))
+            db.close()
+            a,b=[SimpleNamespace(cookies={i.cookie:v}) for v in ("a","b")]
+            self.assertTrue(i.enrolled(a))
+            self.assertFalse(i.enrolled(b))
+            i.save_apps(a,'["Viki"]')
+            self.assertEqual(i.profile(a)["hidden"],["Viki"])
+            self.assertEqual(i.profile(b)["hidden"],[])
+            i.save_apps(b,'["Music"]')
+            self.assertEqual(i.profile(a)["hidden"],["Viki"])
+            with self.assertRaises(hub.web.HTTPBadRequest):
+                i.save_apps(a,'["unknown"]')

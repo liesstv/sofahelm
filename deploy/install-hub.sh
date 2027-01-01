@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 id sofahelm >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin sofahelm
 install -d /opt/sofahelm
-install -m 644 hub.py photos.py approvals.py phone.html /opt/sofahelm/
+install -m 644 hub.py photos.py approvals.py identity.py kids.py phone.html /opt/sofahelm/
 install -m 644 sofahelm-hub.service /etc/systemd/system/
 if ! test -s /etc/sofahelm.key; then
     umask 077

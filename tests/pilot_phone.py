@@ -31,6 +31,7 @@ with sync_playwright() as pw:
 
     p.route("**/*", route)
     p.goto("https://room.invalid/#test")
+    p.click("#asGuest",timeout=3000)
     p.get_by_text("Paired for this session").wait_for(timeout=3000)
     p.click("#remote")
     p.evaluate(

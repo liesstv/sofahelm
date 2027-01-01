@@ -113,6 +113,22 @@
         src: frame.py
         dest: /usr/local/lib/sofahelm/frame.py
         mode: '0644'
+    - name: Install Lingopie TV keyboard navigation
+      ansible.builtin.copy:
+        src: lingopie/
+        dest: /usr/local/lib/sofahelm/lingopie/
+        mode: "0644"
+        directory_mode: "0755"
+    - name: Install RomM version banner helper
+      ansible.builtin.copy:
+        src: romm.js
+        dest: /usr/local/lib/sofahelm/romm.js
+        mode: "0644"
+    - name: Install provider sign-in helper
+      ansible.builtin.copy:
+        src: signin.js
+        dest: /usr/local/lib/sofahelm/signin.js
+        mode: "0644"
     - name: Install endpoint
       ansible.builtin.copy:
         src: endpoint.py
@@ -179,6 +195,7 @@
           ConditionUser=sofahelm
           [Service]
           Environment=SOFAHELM_MIRROR={{ (sofahelm_mirror | default(false) | bool) | ternary("1", "0") }}
+          ExecStartPre=-/usr/bin/flatpak permission-set gnome shortcuts-inhibitor chromium-browser.desktop DENIED
           ExecStart=/usr/local/lib/sofahelm/endpoint.py
           Restart=on-failure
           RestartSec=3

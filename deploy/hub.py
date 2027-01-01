@@ -1,7 +1,10 @@
 """Single-room pilot controller behind a trusted private TLS proxy."""
 import asyncio
+import re
 import photos
 import approvals
+import identity
+import kids
 import hmac
 import os
 import json
@@ -129,6 +132,11 @@ async def agent(request):
     return ws
 
 
+@routes.get("/oidc/callback")
+async def login_callback(request):
+    return await identity.callback(request, sessions)
+
+
 @routes.get("/")
 async def index(request):
     return web.Response(text=Path(__file__).with_name("phone.html").read_text(),
@@ -234,6 +242,60 @@ async def gamepad(request):
     return ws
 
 
+def owner_login(request):
+    owner = identity.profile(request) or {}
+    if owner.get("role") != "owner" or not owner.get("login"):
+        return None
+    return {"issuer": identity.settings()["issuer"], "login": owner["login"]}
+
+
+async def open_saved(selected, request):
+    if selected not in approvals.protected:
+        raise web.HTTPForbidden()
+    approvals.pending = None
+    for seat in list(seats.values()):
+        await seat.close()
+    guests.clear()
+    if not await agent_request("OpenSaved", selected, owner_login(request)):
+        raise web.HTTPConflict()
+
+
+channels = {}
+
+
+async def surf(request, direction):
+    member = identity.profile(request)
+    if not member or member["role"]!="owner":
+        raise web.HTTPForbidden()
+    path = Path("/etc/sofahelm-channels.json")
+    movies = json.loads(path.read_text()) if path.exists() else []
+    movies = [m for m in movies if m.get("app")=="Jellyfin" and
+              re.fullmatch(kids.patterns["Jellyfin"],m.get("route",""))]
+    recent = await agent_request("ChannelList")
+    if not isinstance(recent,list):
+        raise web.HTTPConflict()
+    pools = {}
+    for item in movies + recent:
+        if item["app"] not in member["hidden"]:
+            pools.setdefault(item["app"],[]).append(item)
+    if not pools:
+        raise web.HTTPNotFound()
+    history = channels.setdefault(member["id"],[])
+    if direction=="back" and len(history)>1:
+        history.pop()
+        pick=history[-1]
+    else:
+        previous=history[-1]["app"] if history else ""
+        source=secrets.choice([k for k in pools if k!=previous] or list(pools))
+        unseen=[m for m in pools[source] if m not in history]
+        pick=secrets.choice(unseen or pools[source])
+        history.append(pick)
+        del history[:-30]
+    if not await agent_request("Channel",json.dumps(pick),owner_login(request)):
+        raise web.HTTPConflict()
+    return web.json_response({"title":pick["title"],"app":pick["app"]},headers=identity.headers)
+
+
 @routes.post("/control")
 async def control(request):
     bearer = request.headers.get("Authorization", "")
@@ -256,26 +318,54 @@ async def control(request):
         result=await agent_request("ReturnApp")
         if not isinstance(result,dict):raise web.HTTPConflict()
         if result.get("locked"):
+            if identity.enrolled(request):
+                await open_saved(result["locked"],request)
+                return web.json_response({"opened": result["locked"]}, headers=identity.headers)
             approvals.ask(result["locked"])
             result=json.loads(approvals.status(request).body)|{"locked":result["locked"]}
         return web.json_response(result,headers={"Cache-Control":"no-store"})
-    if action=="Enroll":return approvals.enroll(text)
+    if action=="MusicShuffle":
+        if not await agent_request("MusicShuffle"):
+            raise web.HTTPConflict()
+        return web.Response(status=204)
+    if action=="Surf":return await surf(request,text)
+    if action=="KidsBrowse":
+        items = list(kids.catalog().values())[:12]
+        if not items or not await agent_request("KidsBrowse",json.dumps(items)):
+            raise web.HTTPConflict()
+        return web.Response(status=204)
+    if action=="KidsKey":
+        if text not in ("Up","Down","Left","Right","Select"):
+            raise web.HTTPBadRequest()
+        if not await agent_request("KidsKey",text,owner_login(request)):
+            raise web.HTTPConflict()
+        return web.Response(status=204)
+    if action=="KidsCatalog":
+        return web.json_response({"items":[dict(id=k,title=v["title"],rating=v["rating"],app=v["app"]) for k,v in kids.catalog().items()]},headers=identity.headers)
+    if action=="KidsOpen":
+        item=kids.catalog().get(text)
+        if not item:raise web.HTTPForbidden()
+        if not await agent_request("KidsOpen",json.dumps([item["app"],item["route"]]),owner_login(request)):raise web.HTTPConflict()
+        return web.Response(status=204)
+    if action=="SaveApps":return identity.save_apps(request,text)
+    if action=="SignIn":return identity.start(session_id(bearer[7:]))
+    if action=="SignOut":return identity.signout(request)
     if action=="ApprovalStatus":return approvals.status(request)
     if action in approvals.protected:
+        if identity.enrolled(request):
+            await open_saved(action,request)
+            return web.Response(status=204)
         approvals.ask(action)
         return approvals.status(request)
     if action in ("Approve","Deny"):
         selected=approvals.decide(request,text)
         if action=="Deny":return web.Response(status=204)
-        for seat in list(seats.values()):await seat.close()
-        guests.clear()
-        if not await agent_request("OpenSaved",selected):
-            raise web.HTTPConflict()
+        await open_saved(selected,request)
         return web.json_response({"opened":selected},headers={"Cache-Control":"no-store"})
     if action == "InvitePlayer":
         return await game_invite()
     if action not in ("FrameSettings","SaveFrame","Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
-                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
+                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchJellyfin", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
         raise web.HTTPBadRequest()
@@ -287,14 +377,17 @@ async def control(request):
         if not isinstance(delta, list) or len(delta) != 2 or not all(
                 type(v) is int and abs(v) <= 300 for v in delta):
             raise web.HTTPBadRequest()
-    if action in ("Home", "Frame", "Launcher", "Games", "Netflix", "NetflixSearch", "Viki", "Jellyfin", "JellyfinSearch", "Watch", "Photos", "Search", "SwitchWatch", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Sequence", "Shuffle", "Moments", "Resume", "JellyfinRecent"):
+    if action in ("Home", "Frame", "Launcher", "Games", "Netflix", "NetflixSearch", "Viki", "Jellyfin", "JellyfinSearch", "Watch", "Photos", "Search", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Sequence", "Shuffle", "Moments", "Resume", "JellyfinRecent"):
         approvals.pending=None
         for seat in list(seats.values()):
             await seat.close()
         guests.clear()
-    if action in ("FavoritePhoto", "PrepareArchive", "ArchivePhoto"):
+    if action in ("FavoritePhoto", "PrepareArchive", "ArchivePhoto", "ReviewPhoto"):
         return await photo_action(session_id(bearer[7:]), action, text)
-    result = await agent_request(action, text)
+    if action in ("Jellyfin","JellyfinSearch","JellyfinRecent","Resume"):
+        result = await agent_request(action, text, owner_login(request))
+    else:
+        result = await agent_request(action, text)
     if isinstance(result, dict) and action in ("FrameSettings","SaveFrame","Pads", "PairPad", "ScanPads", "Timeline", "Recent", "JellyfinRecent", "JellyfinSearch"):
         return web.json_response(result, headers={"Cache-Control": "no-store"})
     if result is not True:
@@ -325,13 +418,16 @@ async def photo_action(sid, action, text):
     return web.Response(status=204)
 
 
-async def agent_request(action, text=""):
+async def agent_request(action, text="", member=None):
     if socket is None or socket.closed:
         raise web.HTTPServiceUnavailable()
     uid = secrets.token_hex(12)
     pending[uid] = future = asyncio.get_running_loop().create_future()
     try:
-        await socket.send_json(dict(id=uid, action=action, text=text))
+        event = dict(id=uid, action=action, text=text)
+        if member:
+            event["member"] = member
+        await socket.send_json(event)
         return await asyncio.wait_for(future, 18)
     except (TimeoutError, ConnectionError):
         raise web.HTTPServiceUnavailable()
