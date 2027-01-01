@@ -7,6 +7,7 @@ with sync_playwright() as pw:
             viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True
         )
         events = []
+        sockets = []
 
         def route(r):
             if r.request.url.endswith(("/join", "/pair")):
@@ -16,6 +17,7 @@ with sync_playwright() as pw:
             r.fulfill(content_type="text/html", body=open("deploy/phone.html").read())
 
         def pad(ws):
+            sockets.append(ws)
             def msg(data):
                 if data == "test":
                     ws.send('{"slot":2}')
@@ -38,6 +40,13 @@ with sync_playwright() as pw:
         p.locator('[data-bit="0"]').tap(timeout=2000)
         p.wait_for_timeout(200)
         assert 1 in events and events[-1] == 0
+        sockets[0].close()
+        p.get_by_text("Reconnecting…").wait_for(timeout=2000)
+        p.get_by_text("Player 2  ·  Connected").wait_for(timeout=3000)
+        assert len(sockets)==2
+        p.locator('[data-bit="1"]').tap(timeout=2000)
+        p.wait_for_timeout(100)
+        assert 2 in events and events[-1]==0
         for w, h in [(844, 390), (390, 844), (640, 320), (320, 568)]:
             p.set_viewport_size(dict(width=w, height=h))
             assert p.locator("#gamepad").evaluate(

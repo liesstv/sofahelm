@@ -205,7 +205,8 @@ class TestGuest(AioHTTPTestCase):
             reply=await self.client.post("/control",headers=auth(guest),json=dict(action=action))
             self.assertEqual(reply.status,403)
         clients=[]
-        for index,key in enumerate((owner,guest)):
+        # The invited controller can arrive first without taking Player 1.
+        for index,key in ((1,guest),(0,owner)):
             pad=await self.client.ws_connect("/gamepad")
             await pad.send_str(key)
             await answer("GameRoom","room1")
@@ -214,9 +215,17 @@ class TestGuest(AioHTTPTestCase):
             await pad.send_str("1025")
             self.assertEqual(await ws.receive_json(timeout=3),dict(game="room1",slot=index,mask=1025))
             clients.append(pad)
+        self.assertFalse(hub.phone_missing())
         for pad in clients:
             await pad.close()
             self.assertIsNone((await ws.receive_json(timeout=3))["mask"])
+        pad=await self.client.ws_connect("/gamepad")
+        await pad.send_str(guest)
+        await answer("GameRoom","room1")
+        self.assertEqual((await pad.receive_json(timeout=3))["slot"],2)
+        self.assertEqual((await ws.receive_json(timeout=3))["mask"],0)
+        await pad.close()
+        self.assertIsNone((await ws.receive_json(timeout=3))["mask"])
         pad=await self.client.ws_connect("/gamepad")
         await pad.send_str(guest)
         await answer("GameRoom","another")

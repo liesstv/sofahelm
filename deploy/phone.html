@@ -250,7 +250,7 @@ view(!ticket&&sessionStorage.getItem('view')==='remote')
 const identity=document.querySelector('#identity')
 const tools=document.querySelector('#gameTools'),deviceList=document.querySelector('#deviceList')
 const game=document.querySelector('#gamepad'),seat=document.querySelector('#seat')
-let poll,padSocket,keepPad,wake,guest=false
+let poll,padSocket,keepPad,wake,guest=false,retryPad,retries=0,padWanted=false
 function devices(data){
  const rows=document.querySelector('#deviceRows')
  rows.replaceChildren()
@@ -307,6 +307,7 @@ function openPad(){
  if(!game.open)game.showModal()
 }
 function leave(){
+ padWanted=false;clearTimeout(retryPad);retries=0
  releasePad();clearInterval(keepPad);padSocket?.close();padSocket=null
  wake?.release();wake=null
  if(game.open)game.close()
@@ -324,25 +325,43 @@ window.addEventListener('popstate',e=>{
  else if(e.state?.gamepad&&padSocket)openPad()
 })
 window.addEventListener('pagehide',leave)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)releasePad()})
-function startPad(){
- if(padSocket){openPad();return}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)releasePad()
+ else if(padWanted&&!padSocket)startPad(game.open)
+})
+function startPad(show=true){
+ clearTimeout(retryPad)
+ padWanted=true
+ if(padSocket){if(show)openPad();return}
  const socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/gamepad')
  padSocket=socket
  seat.textContent='Connecting…'
- openPad()
+ if(show)openPad()
  socket.onopen=()=>socket.send(key||'')
  socket.onmessage=async event=>{
   if(socket!==padSocket)return
   const reply=JSON.parse(event.data)
   if(reply.error){leave();out.textContent=reply.error;return}
+  retries=0
+  document.querySelector('#usePad').textContent='Player '+reply.slot+' · Return to gamepad'
   seat.textContent='Player '+reply.slot+'  ·  Connected'
   clearInterval(keepPad);keepPad=setInterval(transmit,300)
-  try{wake=await navigator.wakeLock?.request('screen')}catch{}
+  try{if(!wake||wake.released)wake=await navigator.wakeLock?.request('screen')}catch{}
  }
- socket.onclose=()=>{if(socket===padSocket){leave();out.textContent=guest?'Controller disconnected. Tap Reconnect.':'Gamepad disconnected. Tap Play here to reconnect.'}}
+ socket.onclose=()=>{
+  if(socket!==padSocket)return
+  padSocket=null
+  clearInterval(keepPad);releasePad()
+  if(padWanted&&retries<5){
+   seat.textContent='Reconnecting…'
+   if(!document.hidden)retryPad=setTimeout(()=>startPad(game.open),Math.min(3000,400*2**retries++))
+   return
+  }
+  leave()
+  out.textContent=guest?'Controller disconnected. Tap Reconnect or scan a new invite.':'Gamepad disconnected. Tap Play here to reconnect.'
+ }
 }
-document.querySelector('#usePad').onclick=startPad
+document.querySelector('#usePad').onclick=()=>startPad()
 async function joinPlayer(){
  guest=true
  document.querySelector('#leavePad').textContent='Disconnect'
@@ -351,7 +370,7 @@ async function joinPlayer(){
  if(!r.ok){out.textContent='Invite expired. Ask the host for a new code.';return}
  key=(await r.json()).key
  const reconnect=document.createElement('button')
- reconnect.textContent='Reconnect';reconnect.onclick=startPad;document.body.append(reconnect)
+ reconnect.textContent='Reconnect';reconnect.onclick=()=>startPad();document.body.append(reconnect)
  startPad()
 }
 const options={clock:'Time and date',photo:'Photo date and location',weather:'Weather and 24h range',rain:'Next rain',solar:'Solar production',qr:'Remote QR code',motion:'Photo motion'}
@@ -641,6 +660,7 @@ async function deliver(action,text){
  const status=document.querySelector('#photoStatus')
  if(photo)status.textContent='Checking the current photo…'
  if(action==='Music')out.textContent='Opening Jellyfin Music…'
+ if(action==='InvitePlayer'&&!padSocket)startPad(false)
  const r=await post('/control',key,{action,text})
  if(action==='Albums'){
   if(!r.ok){out.textContent='Sign in as the music library owner to browse albums.';return}

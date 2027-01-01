@@ -49,7 +49,7 @@ missing = not bool(sessions)
 
 def phone_missing():
     now = time.monotonic()
-    return not any(exp > now for exp in sessions.values()) or now - last_seen > 90
+    return not seats and (not any(exp > now for exp in sessions.values()) or now - last_seen > 90)
 
 
 async def presence(ws):
@@ -170,6 +170,22 @@ async def pair(request):
 
 invite = None
 seats = {}
+# Keep a returning phone on the same controller after a brief network loss.
+seat_ids = {}
+seat_grace = {}
+
+
+def choose_seat(room, sid, invited):
+    now=time.monotonic()
+    for key,(_,until) in list(seat_grace.items()):
+        if key[0]!=room or until<=now:
+            del seat_grace[key]
+    old=seat_grace.pop((room,sid),None)
+    if old and old[0] not in seats:
+        return old[0]
+    held={slot for slot,_ in seat_grace.values()}
+    return next((i for i in range(1 if invited else 0,4) if i not in seats and i not in held),None)
+
 guests = {}
 
 
@@ -217,18 +233,24 @@ async def gamepad(request):
         if not isinstance(room,str) or (permitted and room!=permitted):
             await ws.send_json({"error":"Open Games on the TV first."})
             return ws
-        slot=next((i for i in range(4) if i not in seats),None)
+        slot=seat_ids.get((room,sid))
+        if slot is None:
+            slot=choose_seat(room,sid,permitted is not None)
         if slot is None:
             await ws.send_json({"error":"All four phone slots are in use."})
             return ws
+        previous=seats.get(slot)
         seats[slot]=ws
+        seat_ids[room,sid]=slot
+        if previous:
+            await previous.close()
         await ws.send_json({"slot":slot+1})
         async def state(mask):
             await agent.send_json({"game":room,"slot":slot,"mask":mask})
         await state(0)
         rate=0
         start=time.monotonic()
-        while socket is agent and not agent.closed and time.monotonic()<expiry:
+        while seats.get(slot) is ws and socket is agent and not agent.closed and time.monotonic()<expiry:
             msg=await ws.receive(timeout=6)
             if msg.type!=WSMsgType.TEXT or not msg.data.isdecimal() or len(msg.data)>5 or int(msg.data)>65535:
                 break
@@ -237,12 +259,14 @@ async def gamepad(request):
                 start,rate=now,0
             rate+=1
             if rate>120:break
-            await state(int(msg.data))
+            if seats.get(slot) is ws:await state(int(msg.data))
     except (TimeoutError,ConnectionError,TypeError,web.HTTPException):
         pass
     finally:
-        if slot is not None:
+        if slot is not None and seats.get(slot) is ws:
             seats.pop(slot,None)
+            seat_ids.pop((room,sid),None)
+            seat_grace[room,sid]=(slot,time.monotonic()+20)
             if agent is not None and not agent.closed:
                 await agent.send_json({"game":room,"slot":slot,"mask":None})
         await ws.close()

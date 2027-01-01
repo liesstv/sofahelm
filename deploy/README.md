@@ -101,11 +101,11 @@ Viki's English video-quality status message is closed only on its video page. Di
 
 ### Games
 
-Configure Games as an HTTPS site in the private inventory. Open Games, then choose **Play here** to use the host phone. **Invite player** shows a single-use TV QR that is valid for 90 seconds. Repeat for each guest. A guest can send gamepad input only for this Games session. The phone bridge supports four simultaneous slots. The browser and game determine player order and controller limits. Press a face button to let the browser detect each pad.
+Configure Games as an HTTPS site in the private inventory. Open Games, then choose **Play here** to use the host phone. **Invite player** shows a single-use TV QR that is valid for 90 seconds. Inviting also connects the host pad. The first slot is reserved for a paired host. Guests use slots 2–4 even when they connect first. Repeat for each guest. A guest can send gamepad input only for this Games session. The phone bridge supports four simultaneous slots. The browser and game determine player order and controller limits. Press a face button to let the browser detect each pad.
 
 For USB, plug in a controller and tap **Controllers → Refresh**. For Bluetooth, put one gamepad in pairing mode, tap **Scan Bluetooth**, select the matching device and repeat. The picker filters for gamepad or joystick devices. Pairing methods requiring a PIN may need the desktop.
 
-The bridge accepts a fixed button mask via a TV-group-only local socket. It emits gamepad events and releases buttons after 800 ms without input. A disconnected pad is removed after five seconds. Device access stays in the system service. The browser and launcher cannot write to /dev/uinput directly.
+The bridge accepts a fixed button mask via a TV-group-only local socket. It emits gamepad events and releases buttons after 800 ms without input. The bridge removes devices after five seconds of silence or on an explicit disconnect. Phones retry dropped connections and the hub holds the same slot for 20 seconds in the current game. Device access stays in the system service. The browser and launcher cannot write to /dev/uinput directly.
 
 Run `python3 tests/pilot_gamepad.py` from the repository root with Playwright Chromium installed for the phone layout and guest tests.
 
