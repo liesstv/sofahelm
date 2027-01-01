@@ -272,6 +272,46 @@ async def open_saved(selected, request):
         raise web.HTTPConflict()
 
 
+async def camera_call(path, text=None):
+    import aiohttp
+    try:
+        connector=aiohttp.UnixConnector(path="/run/sofahelm-camera/view.sock")
+        async with aiohttp.ClientSession(connector=connector,timeout=aiohttp.ClientTimeout(total=3)) as client:
+            async with client.request("GET" if text is None else "POST","http://localhost/"+path,data=text) as r:
+                headers={"Cache-Control":"no-store"}
+                for name in ("X-Camera","X-Ring","X-Remaining","Content-Type"):
+                    if name in r.headers:
+                        headers[name]=r.headers[name]
+                return web.Response(body=await r.read(),status=r.status,headers=headers)
+    except (aiohttp.ClientError,OSError,asyncio.TimeoutError):
+        raise web.HTTPServiceUnavailable()
+
+
+@routes.get("/camera")
+async def camera(request):
+    if not auth(request,secret):
+        raise web.HTTPForbidden()
+    return await camera_call("image")
+
+
+def channel_key(item):
+    title=" ".join(item["title"].casefold().split())
+    return hmac.digest(secret.encode(), title.encode(), "sha256").hex()
+
+
+def pick_channel(pools, played, previous):
+    # Exhaust distinct titles before allowing repeats, even in tiny services.
+    distinct={}
+    for items in pools.values():
+        for item in items:
+            distinct.setdefault(channel_key(item), item)
+    fresh=[item for k,item in distinct.items() if k not in played]
+    if not fresh:
+        fresh=[distinct[next(k for k in played if k in distinct)]]
+    alternate=[m for m in fresh if m["app"]!=previous]
+    return secrets.choice(alternate or fresh)
+
+
 channels = {}
 
 
@@ -293,18 +333,21 @@ async def surf(request, direction):
     if not pools:
         raise web.HTTPNotFound()
     history = channels.setdefault(member["id"],[])
-    if direction=="back" and len(history)>1:
+    going_back=direction=="back" and len(history)>1
+    if going_back:
         history.pop()
         pick=history[-1]
     else:
         previous=history[-1]["app"] if history else ""
-        source=secrets.choice([k for k in pools if k!=previous] or list(pools))
-        unseen=[m for m in pools[source] if m not in history]
-        pick=secrets.choice(unseen or pools[source])
-        history.append(pick)
-        del history[:-30]
+        played=identity.channel_history(member["id"])
+        pick=pick_channel(pools,played,previous)
     if not await agent_request("Channel",json.dumps(pick),owner_login(request,pick["app"])):
         raise web.HTTPConflict()
+    if not going_back:
+        history.append(pick)
+        del history[:-30]
+        key=channel_key(pick)
+        identity.channel_history(member["id"],([k for k in played if k!=key]+[key])[-30:])
     return web.json_response({"title":pick["title"],"app":pick["app"]},headers=identity.headers)
 
 
@@ -375,6 +418,10 @@ async def control(request):
         if not item:raise web.HTTPForbidden()
         if not await agent_request("KidsOpen",json.dumps([item["app"],item["route"]]),owner_login(request)):raise web.HTTPConflict()
         return web.Response(status=204)
+    if action in ("Cameras","ShowCamera"):
+        if not identity.profile(request):
+            raise web.HTTPForbidden()
+        return await camera_call("list") if action=="Cameras" else await camera_call("show",text)
     if action=="Identifiers":
         return identity.sign_in_settings(request)
     if isinstance(action,str) and action.startswith("SaveIdentifier/"):

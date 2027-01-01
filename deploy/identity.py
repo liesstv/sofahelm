@@ -37,6 +37,8 @@ def connect():
           id TEXT PRIMARY KEY, issuer TEXT, subject TEXT, UNIQUE(issuer,subject));
         CREATE TABLE IF NOT EXISTS preferences (
           profile TEXT PRIMARY KEY, hidden TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS channel_history (
+          profile TEXT PRIMARY KEY, played TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS identifiers (
           profile TEXT, source TEXT, email TEXT NOT NULL, PRIMARY KEY(profile,source));
         CREATE TABLE IF NOT EXISTS devices (
@@ -281,3 +283,16 @@ def sign_in_settings(request, source=None, email=""):
         finally:
             db.close()
     return web.json_response(identifiers(member),headers=headers)
+
+
+def channel_history(profile_id, items=None):
+    db = connect()
+    try:
+        with db:
+            if items is not None:
+                db.execute("INSERT OR REPLACE INTO channel_history VALUES (?,?)",
+                           (profile_id,json.dumps(items)))
+            row=db.execute("SELECT played FROM channel_history WHERE profile=?",(profile_id,)).fetchone()
+            return json.loads(row[0]) if row else []
+    finally:
+        db.close()

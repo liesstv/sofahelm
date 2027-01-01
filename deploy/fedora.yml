@@ -108,6 +108,15 @@
         src: recent.py
         dest: /usr/local/lib/sofahelm/recent.py
         mode: "0644"
+    - name: Install optional camera window
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - {src: camera_view.py, dest: /usr/local/lib/sofahelm/camera_view.py}
+        - {src: sofahelm-view.service, dest: /etc/systemd/user/sofahelm-view.service}
+      when: sofahelm_cameras | default(false) | bool
     - name: Install photo frame
       ansible.builtin.copy:
         src: frame.py
@@ -197,6 +206,9 @@
         content: |
           [Unit]
           Description=SofaHelm TV launcher
+          {% if sofahelm_cameras | default(false) | bool %}
+          Wants=sofahelm-view.service
+          {% endif %}
           PartOf=graphical-session.target
           ConditionUser=sofahelm
           [Service]

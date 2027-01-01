@@ -158,7 +158,9 @@ Channel surf is available to the owner. It rotates services using links in
 the room history plus an optional list of Jellyfin movies stored as
 /etc/sofahelm-channels.json. Each entry has app, title and route. Jellyfin
 routes use the same validation as the Kids catalog. Previous revisits the
-preceding pick. A service may still require choosing a viewer or pressing Play.
+preceding pick. Each profile retains keyed hashes of its last 30 picks across
+restarts. Exhausted services are skipped until the title pool runs out or a
+pick ages out. A service may still require choosing a viewer or pressing Play.
 
 On the host gamepad, Controllers and browser Back release held inputs while
 retaining the player's slot. Use Invite player for a separate controller-only
@@ -182,3 +184,28 @@ temporary session from the approval dialog.
 On the email-only Amazon sign-in page the helper enters a saved address and
 clicks Continue once. If Amazon offers Sign in with a passkey, the helper selects it once. Complete
 any passkey prompt on your device. Never send passwords through TV text input.
+
+### Optional TV cameras
+
+Set sofahelm_cameras to true on the Fedora endpoint. Reload the user
+systemd manager and start sofahelm-view.service for an existing session.
+Signed-in members can show an allowed camera for five minutes or dismiss
+it early. A new ring replaces the view for 25 seconds, including when
+guests are watching. Phones never receive the feed. The TV window does
+not stop the underlying player.
+
+Install python3-aiohttp, python3-av and python3-pil on the controller.
+Use a dedicated sofahelm-camera system user and private group, plus a
+sofahelm-view group shared with the hub user. Install camera_reader.py in
+/opt/sofahelm and sofahelm-camera.service in /etc/systemd/system. Configure
+/etc/sofahelm-camera.json as root:sofahelm-camera mode 0640. It takes a
+local HTTPS console url, pin (SHA-256 certificate fingerprint in hex without
+separators), username, password, names (array of allowed camera names)
+and bell (the doorbell name). Use a read-only account. After verifying a
+console certificate renewal, update the pin. Enable the service and restart
+the hub to pick up group membership.
+
+The adapter polls Protect for changes in lastRing every two seconds. It
+opens a local RTSP video stream only while requested or ringing, or fetches
+snapshots for cameras without streaming enabled. RTSP uses TCP port 7447
+on the trusted LAN without encryption. No audio or recordings are stored.

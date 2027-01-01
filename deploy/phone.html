@@ -184,7 +184,11 @@ section button:nth-child(7) svg{width:24px}
 
 </div>
 <div class="line" id="volume"><button data-key="VolumeDown">Volume −</button><button data-key="Mute">Mute</button><button data-key="VolumeUp">Volume +</button></div>
-<main><section></section><button id="surf" hidden>Channel surf · Pick for me</button>
+<main><section></section>
+<details id="cameraPanel" hidden><summary>Security cameras</summary>
+<p id="cameraNote" role="status">Choose a camera to show on TV.</p>
+<div id="cameraList" class="line" style="flex-wrap:wrap"></div>
+<button id="stopCamera">Dismiss camera</button></details><button id="surf" hidden>Channel surf · Pick for me</button>
 <details id="logins" hidden><summary>Sign-in accounts</summary>
 <p>Choose an email to continue automatically. Leave it blank to type on your phone. Approve passkeys on your device.</p>
 <label>Amazon · Prime Video and Amazon Music<input type="email" id="emailAmazon" maxlength="160" autocomplete="off" placeholder="Manual entry"></label>
@@ -374,6 +378,7 @@ function approval(data,app){
   el('logins').open=false
   for(const source of ['Amazon','Zitadel'])el('email'+source).value=''
  }
+ el('cameraPanel').hidden=!member
  el('surf').hidden=!enrolled
  if(!savingApps)applyApps(data.hidden||[])
  who.textContent=member||'Guest'
@@ -521,6 +526,29 @@ document.querySelector('#switch').onclick=()=>{
 }
 const launches=['AmazonMusic','SwitchAmazonMusic','Prime','SwitchPrime','Music','SwitchMusic','Nebula','SwitchNebula','SwitchJellyfin','Lingopie','SwitchLingopie','SwitchGames','Games','Watch','SwitchWatch','SwitchPhotos','Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
 let queue=Promise.resolve()
+async function cameraAction(name){
+ const note=el('cameraNote')
+ note.textContent='Connecting…'
+ try{
+  const r=await post('/control',key,{action:name===undefined?'Cameras':'ShowCamera',text:name||''})
+  if(!r.ok)throw Error()
+  if(name!==undefined){
+   note.textContent=name?name+' on TV · closes after 5 minutes':'Camera dismissed'
+   return
+  }
+  const list=el('cameraList')
+  list.replaceChildren()
+  for(const camera of await r.json()){
+   const b=document.createElement('button')
+   b.textContent=camera
+   b.onclick=()=>cameraAction(camera)
+   list.append(b)
+  }
+  note.textContent=list.children.length?'Choose a camera to show on TV.':'Waiting for cameras…'
+ }catch{note.textContent='Camera service unavailable. Reopen to retry.'}
+}
+el('cameraPanel').ontoggle=()=>{if(el('cameraPanel').open)cameraAction()}
+el('stopCamera').onclick=()=>cameraAction('')
 async function surf(direction){
  const buttons=[el('surf'),el('channelBack'),el('channelNext')]
  buttons.forEach(b=>b.disabled=true)

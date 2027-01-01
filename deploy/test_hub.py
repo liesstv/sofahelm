@@ -38,6 +38,9 @@ class TestHub(AioHTTPTestCase):
         self.assertEqual((await self.client.post("/control")).status, 403)
         self.assertEqual((await self.client.post("/control", headers=header(key),
                                                 json={"action": "unsupported"})).status, 400)
+        for action in ("Cameras","ShowCamera"):
+            self.assertEqual((await self.client.post("/control",headers=header(key),json={"action":action})).status,403)
+        self.assertEqual((await self.client.get("/camera",headers=header(key))).status,403)
         from unittest.mock import AsyncMock
         with patch.object(hub, "agent_request", AsyncMock(return_value=True)) as agent:
             guest = await self.client.post("/control", headers=header(key), json={"action":"Lingopie"})
@@ -307,3 +310,14 @@ class TestLogin(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(i.profile(a)["hidden"],["Viki"])
             with self.assertRaises(hub.web.HTTPBadRequest):
                 i.save_apps(a,'["unknown"]')
+
+
+class TestChannelRotation(unittest.TestCase):
+    def test_skip_exhausted_service(self):
+        single={"title":"One","app":"Netflix"}
+        second={"title":"Two","app":"Jellyfin"}
+        third={"title":"Three","app":"Jellyfin"}
+        pools={"Netflix":[single],"Jellyfin":[second,third]}
+        played=[hub.channel_key(x) for x in (single,second)]
+        self.assertEqual(hub.pick_channel(pools,played,"Jellyfin"),third)
+        self.assertEqual(hub.pick_channel(pools,played+[hub.channel_key(third)],"Netflix"),single)

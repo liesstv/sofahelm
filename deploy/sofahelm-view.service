@@ -1,0 +1,10 @@
+[Unit]
+Description=SofaHelm doorbell and camera window
+PartOf=graphical-session.target
+ConditionUser=sofahelm
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/lib/sofahelm/camera_view.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+LimitCORE=0

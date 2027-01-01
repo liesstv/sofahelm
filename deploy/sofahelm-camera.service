@@ -1,0 +1,20 @@
+[Unit]
+Description=SofaHelm read-only Protect adapter
+After=network-online.target
+[Service]
+User=sofahelm-camera
+Group=sofahelm-view
+SupplementaryGroups=sofahelm-camera
+RuntimeDirectory=sofahelm-camera
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/usr/bin/python3 /opt/sofahelm/camera_reader.py
+Restart=always
+RestartSec=5
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target
