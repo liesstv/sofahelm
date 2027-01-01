@@ -44,4 +44,11 @@ with sync_playwright() as pw:
     page.wait_for_selector("#trial",state="detached",timeout=3000)
     assert not page.evaluate("Boolean(window.wrong)")
     assert page.locator("[role=dialog]").count()==2
+    page.evaluate("""()=>document.body.insertAdjacentHTML('beforeend',`
+      <div style="position:fixed;bottom:0;right:0"><button aria-label="Close" onclick="window.wrong=true">×</button></div>
+      <div id="banner" style="position:fixed;bottom:0">$0.00 for 3 Months
+      <button onclick="window.wrong=true">TRY IT FREE</button>
+      <button aria-label="Close" onclick="this.parentElement.remove()">×</button></div>`)""")
+    page.wait_for_selector("#banner",state="detached",timeout=3000)
+    assert not page.evaluate("Boolean(window.wrong)")
     browser.close()

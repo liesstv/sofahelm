@@ -13,6 +13,21 @@ const timer=setInterval(()=>{
 
 // Dismiss only the observed trial offer, never an unnamed parent dialog.
 function closeTrial(){
+  // The footer offer lives outside the dialog. Require both offer labels
+  // in a small bottom container so the player controls remain untouched.
+  for(const b of document.querySelectorAll('button[aria-label="Close"],[role=button][aria-label="Close"]')){
+    if(b.closest('dialog,[role=dialog]')||!b.getClientRects().length||b.matches(':disabled,[aria-disabled=true]'))continue
+    if(b.getBoundingClientRect().top<innerHeight*.75)continue
+    for(let box=b.parentElement;box&&box!==document.body;box=box.parentElement){
+      const rect=box.getBoundingClientRect()
+      if(rect.height>innerHeight*.22||rect.top<innerHeight*.75)break
+      const text=box.innerText.replace(/\s+/g,' ')
+      if(text.includes('$0.00 for 3 Months')&&/try it free/i.test(text)){
+        b.click()
+        break
+      }
+    }
+  }
   for(const dialog of document.querySelectorAll('[role="dialog"],dialog[open]')){
     const ids=(dialog.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean)
     const title=ids.map(id=>document.getElementById(id)?.textContent||'').join(' ')||
