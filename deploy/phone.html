@@ -42,6 +42,10 @@ summary{cursor:pointer;padding:14px 0;color:#8ae6cd}details p{font-size:14px}
 </div>
 <div class="line"><button data-key="VolumeDown">Volume −</button><button data-key="Mute">Mute</button><button data-key="VolumeUp">Volume +</button></div>
 <main><section></section>
+<h2>Photo frame</h2>
+<div class="line"><button data-key="Frame">Show frame</button><button data-key="Launcher">TV apps</button><button data-key="PlayPause">Pause / play</button></div>
+<div class="line"><button data-key="Sequence">In order</button><button data-key="Shuffle">Shuffle</button><button data-key="Moments">By day</button></div>
+<div class="line"><button data-key="Previous">Previous photo</button><button data-key="Next">Next photo</button></div>
 <form><label for="q">Search on TV</label>
 <select aria-label="Streaming service"><option value="NetflixSearch">Netflix</option><option value="Search">Viki</option><option value="JellyfinSearch">Jellyfin</option></select>
 <input id="q" maxlength="160" autocomplete="off" required placeholder="Type or dictate on your phone">
@@ -87,7 +91,8 @@ async function deliver(action,text){
  if(r.status===409)out.textContent='Wait for the TV app to open, then try again.'
  if(r.ok&&action==='Type')document.querySelector('#type').value=''
  if(r.ok&&launches.includes(action)){account(action.replace(/^Switch/,''));q.value='';q.blur();view(true)}
- if(r.ok&&action==="Home")view(false)
+ if(r.ok&&["Home","Frame","Sequence","Shuffle","Moments"].includes(action)){account("");view(false)}
+ if(r.ok&&action==="Launcher")view(true)
  }catch{out.textContent='Connection lost. Try again.'}
 }
 const pad=document.querySelector('#pad'),field=document.querySelector('#type')

@@ -19,3 +19,7 @@ With a private controller explicitly provisioned, scan the visible HDMI code and
 - Measure actual cursor movement after a mobile swipe. Keep typing and clicks confined to an active browser in the dedicated service.
 - On Jellyfin, move through the login controls to Quick Connect. Never approve a login during this test.
 - On Netflix, move between profile buttons and across catalog rows. Verify focused links change, then test Select into playback and Select again to pause.
+
+## Home as a digital photo frame
+
+At login and on Home show a local clock and date, a slideshow and rotating pairing code in opposite corners. Select reveals the launcher. The authenticated phone can pause, browse, shuffle or group by capture day. When no source is approved, display local backgrounds. Never expose the Immich credential to the TV, QR or phone. Do not sign out a running personal app to activate a frame upgrade.

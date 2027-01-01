@@ -22,6 +22,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gtk, GLib, Gdk, GdkPixbuf, Gio
 
+from frame import Frame
+
 runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 token = secrets.token_urlsafe(32)
 actions = ["Netflix", "Viki", "Home", "Mute", "VolumeDown", "VolumeUp"]
@@ -228,6 +230,29 @@ command_number = 0
 netflix = False
 
 
+def show_home(frame_on):
+    frame.active = frame_on
+    stack.set_visible_child(frame if frame_on else launcher)
+    if frame_on:
+        frame.paused = False
+        frame.due = 0
+        frame.tick()
+    else:
+        buttons[0].grab_focus()
+
+
+def frame_key(name):
+    if name in ("Right", "Next", "Left", "Previous"):
+        frame.advance(1 if name in ("Right", "Next") else -1)
+    elif name == "PlayPause":
+        frame.paused = not frame.paused
+        frame.due = __import__("time").monotonic() + 30
+        frame.tick()
+    else:
+        show_home(False)
+    return True
+
+
 def press(name, text):
     global profile_mode, command_number
     if name != "Move":
@@ -235,6 +260,8 @@ def press(name, text):
     if window.is_active() or not player:
         if not window.is_active():
             return False
+        if frame.active:
+            return frame_key(name)
         index = next((i for i, b in enumerate(buttons) if b.has_focus()), 0)
         if name in ("Left", "Up", "Previous", "Right", "Down", "Next"):
             step = -1 if name in ("Left", "Up", "Previous") else 1
@@ -261,21 +288,21 @@ def press(name, text):
         except OSError:
             return False
 
-    frame = next((w for app in Atspi.get_desktop(0) if owns(app.get_process_id())
+    browser_window = next((w for app in Atspi.get_desktop(0) if owns(app.get_process_id())
                   for w in app if w.get_state_set().contains(Atspi.StateType.ACTIVE)), None)
-    if frame is None:
+    if browser_window is None:
         return False
     if name == "Select" and netflix:
-        play, tile = netflix_target(frame, include_tile=True)
+        play, tile = netflix_target(browser_window, include_tile=True)
         if play:
             play.grab_focus()
             return play.do_action(0)
         if tile:
             if not tile.do_action(0):
                 return False
-            GLib.timeout_add(400, play_details, frame, command_number, 6)
+            GLib.timeout_add(400, play_details, browser_window, command_number, 6)
             return True
-    if navigate(frame, name):
+    if navigate(browser_window, name):
         return True
     if profile_mode and name in ("Left", "Right"):
         name = "Previous" if name == "Left" else "Next"
@@ -321,8 +348,13 @@ def send_input(name, text=""):
 def dispatch(name, text=""):
     global player, profile_mode, netflix, command_number
     command_number += 1
-    if name == "Home":
+    if name in ("Home", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"):
         stop_player()
+        if name in ("Sequence", "Shuffle", "Moments"):
+            frame.mode = name
+            frame.history.clear()
+            frame.index = -1
+        show_home(name != "Launcher")
         window.present()
     elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
         name = name.removeprefix("Switch")
@@ -334,6 +366,7 @@ def dispatch(name, text=""):
         if name == "Search":
             url = "https://www.viki.com/search?" + urlencode({"q": text})
         stop_player()
+        frame.active = False
         netflix = profile_mode = name in ("Netflix", "NetflixSearch")
         properties = []
         browser = ["/usr/bin/firefox", "--no-remote", "--kiosk", url]
@@ -398,6 +431,7 @@ document.querySelector('main').append(b)}</script>""")
 
 def show_code(code):
     if not code:
+        frame.qr.clear()
         picture.clear()
         caption.set_text("Connecting to room controller…")
         return False
@@ -406,7 +440,9 @@ def show_code(code):
     loader = GdkPixbuf.PixbufLoader.new_with_type("png")
     loader.write(raw)
     loader.close()
-    picture.set_from_pixbuf(loader.get_pixbuf())
+    texture = Gdk.Texture.new_for_pixbuf(loader.get_pixbuf())
+    picture.set_from_paintable(texture)
+    frame.qr.set_from_paintable(texture)
     caption.set_text("Scan to control this TV or search by phone")
     return False
 
@@ -434,7 +470,7 @@ async def run_agent():
                             try:
                                 if event["action"] in KEYS or event["action"] in ("Move", "Click", "Type"):
                                     ok = press(event["action"], event.get("text", ""))
-                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchWatch", "SwitchPhotos"]:
+                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"]:
                                     dispatch(event["action"], event.get("text", ""))
                                     ok = True
                             finally:
@@ -451,7 +487,7 @@ async def run_agent():
 
 
 def activate(app):
-    global window, picture, caption
+    global window, picture, caption, frame, stack, launcher
     window = Gtk.ApplicationWindow(application=app, title="SofaHelm")
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=19,
                   halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
@@ -482,14 +518,33 @@ def activate(app):
         phone.append(caption)
         row.append(phone)
         threading.Thread(target=lambda: asyncio.run(run_agent()), daemon=True).start()
-    window.set_child(row)
+    launcher = row
+    frame = Frame(sites.get("Hub"), lambda: show_home(False))
+    stack = Gtk.Stack()
+    stack.add_child(frame)
+    stack.add_child(launcher)
+    window.set_child(stack)
+    click = Gtk.GestureClick()
+    click.connect("released", lambda *_: show_home(False))
+    frame.add_controller(click)
     keys = Gtk.EventControllerKey()
-    keys.connect("key-pressed", lambda _, k, *args: dispatch("Home") if k == Gdk.KEY_Escape else False)
+    def local_key(_, k, *args):
+        if k == Gdk.KEY_Escape:
+            dispatch("Home")
+            return True
+        if frame.active:
+            return frame_key({Gdk.KEY_Left: "Left", Gdk.KEY_Right: "Right",
+                              Gdk.KEY_space: "PlayPause"}.get(k, "Select"))
+        return False
+    keys.connect("key-pressed", local_key)
     window.add_controller(keys)
     style = Gtk.CssProvider()
     style.load_from_string("""
         window {background: #0b1922; color: #effbf9;}
         label {font-size: 26px;}
+        .clock {background: rgba(6,16,24,0.62); border-radius: 25px; padding: 18px 32px;}
+        .clock label {color: #ffffff; text-shadow: 0 1px 4px #000000;}
+        .clock label:last-child {font-size: 19px; color: #a9ecdb;}
         button {background: #203747; color: #effbf9; font-weight: bold; border-radius: 24px;}
         button label {font-size: 36px;}
         button:focus {background: #82f2cd; color: #092520; outline: 6px solid #24ae92; outline-offset: 3px;}
@@ -497,7 +552,7 @@ def activate(app):
     Gtk.StyleContext.add_provider_for_display(window.get_display(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     window.fullscreen()
     window.present()
-    buttons[0].grab_focus()
+    show_home(True)
 
 
 os.umask(0o077)

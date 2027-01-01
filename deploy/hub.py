@@ -1,5 +1,6 @@
 """Single-room pilot controller behind a trusted private TLS proxy."""
 import asyncio
+import photos
 import hmac
 import json
 import secrets
@@ -31,6 +32,19 @@ async def refresh(ws):
     while True:
         await asyncio.sleep(110)
         await rotate(ws)
+
+
+@routes.get("/frame")
+async def frame(request):
+    if not auth(request, secret):
+        raise web.HTTPForbidden()
+    mode = request.query.get("mode", "Sequence")
+    if mode not in ("Sequence", "Shuffle", "Moments"):
+        raise web.HTTPBadRequest()
+    try:
+        return await photos.preview(mode)
+    except (OSError, ValueError, KeyError, photos.aiohttp.ClientError):
+        raise web.HTTPServiceUnavailable()
 
 
 @routes.get("/agent")
@@ -93,7 +107,7 @@ async def control(request):
     action = body.get("action")
     text = body.get("text", "")
     if action not in ("Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
-                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos") or not isinstance(text, str) or len(text) > 160:
+                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
         raise web.HTTPBadRequest()

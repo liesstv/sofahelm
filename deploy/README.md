@@ -59,3 +59,11 @@ Set the optional Watch entry in sofahelm_sites to the HTTPS address of your priv
 Use the remote touchpad to select the identity provider. In Immich choose the configured OAuth sign-in button. Enter your login name using the TV text field. If your provider offers a passkey, choose the phone or another device in the browser prompt. Use Bluetooth and the phone camera to complete the browser's challenge. This QR is separate from room pairing. The remote does not relay passkeys or sign-in codes. Support depends on the browser, phone and identity provider.
 
 When Immich opens, the launcher checks for its English version announcement during the first few minutes. It requires the active player process, the configured Photos HTTPS origin, the specific version heading, a Release notes link and a visible Acknowledge button in the same dialog. Other dialogs remain interactive. This does not change server update settings.
+
+### Photo frame
+
+Home starts a 30-second slideshow. The clock uses the laptop timezone. Scan the corner QR to pair a phone. Select or click anywhere to show the app launcher. On the frame, Left and Right browse and Space pauses. The phone offers sequence, shuffle and capture-day groups.
+
+For a private collection, configure /etc/sofahelm-frame.json on the controller only. Set owner root, group sofahelm and mode 0640. Supply an HTTPS Immich base URL as `url`, a read-only Immich API credential as `key` and exactly one `source`. Use an approved album UUID, `favorites`, or explicitly opt into `timeline`. Never commit this file. Without a configured source the TV cycles local Fedora backgrounds. The frame never uses personal browser cookies.
+
+The hub serves previews only to the authenticated room agent. Hidden, archived, offline, trashed and non-image records are skipped. Library modes use a batch of up to 300 photos. Album membership is refreshed every 15 minutes or on mode change. The endpoint keeps up to five rendered frames in memory. Close and restart the endpoint to clear history after changing the authorized source. Capture-day grouping uses local photo dates, without face recognition or external inference.

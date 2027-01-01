@@ -12,6 +12,7 @@ class TestHub(AioHTTPTestCase):
         return hub.app
 
     async def test_room(self):
+        self.assertEqual((await self.client.get("/frame")).status, 403)
         import asyncio
         def header(key):
             return {"Authorization": "Bearer " + key}
@@ -43,3 +44,17 @@ class TestHub(AioHTTPTestCase):
         await ws.send_json({"id": event["id"], "ok": True})
         self.assertEqual((await request).status, 204)
         await ws.close()
+
+
+class TestPhotoScope(unittest.TestCase):
+    def test_filters(self):
+        asset = dict(type="IMAGE", visibility="timeline", isTrashed=False, isArchived=False, isFavorite=True)
+        self.assertTrue(hub.photos.eligible(asset, "favorites"))
+        for changes in [dict(type="VIDEO"), dict(isArchived=True), dict(isTrashed=True),
+                        dict(isOffline=True), dict(visibility="locked"), dict(isFavorite=False)]:
+            self.assertFalse(hub.photos.eligible(asset | changes, "favorites"))
+
+    def test_groups(self):
+        items = [("b", "2026-04-25T11"), ("x", "2026-05-10T12"), ("a", "2026-04-25T09")]
+        grouped = hub.photos.order(items, "Moments")
+        self.assertIn("ab", "".join(i[0] for i in grouped))
