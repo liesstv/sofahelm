@@ -10,6 +10,7 @@
       "js": [
         "navigation.js"
       ],
+      "run_at": "document_start",
       "css": [
         "focus.css"
       ]
