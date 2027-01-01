@@ -353,6 +353,9 @@ def dispatch(name, text=""):
                         "--description=SofaHelm browser", "--property=KillMode=mixed", "--property=TimeoutStopSec=8", "--property=StandardOutput=null",
                         "--property=StandardError=null", *properties, *browser], check=True, timeout=4)
         player = True
+        if name == "Photos":
+            watcher = subprocess.Popen(["/usr/bin/python3", str(pathlib.Path(__file__).with_name("immich_notice.py"))])
+            threading.Thread(target=watcher.wait, daemon=True).start()
     elif name in ("Mute", "VolumeUp", "VolumeDown"):
         send_input(name)
     return False

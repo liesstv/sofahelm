@@ -68,6 +68,11 @@
         dest: /etc/sofahelm-sites.json
         mode: '0644'
       when: sofahelm_sites is defined
+    - name: Install the scoped Immich version notice helper
+      ansible.builtin.copy:
+        src: immich_notice.py
+        dest: /usr/local/lib/sofahelm/immich_notice.py
+        mode: '0644'
     - name: Install endpoint
       ansible.builtin.copy:
         src: endpoint.py
