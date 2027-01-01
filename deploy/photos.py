@@ -132,4 +132,36 @@ async def preview(mode):
                 raise web.HTTPServiceUnavailable()
             return web.Response(body=await response.read(), content_type=response.content_type,
                                 headers={"Cache-Control": "no-store",
+                                         "X-Frame-Asset": asset,
                                          "X-Frame-Caption": quote(caption(details), safe="")})
+
+
+write_key = Path("/etc/sofahelm-frame-write.key")
+
+
+async def update_frame(asset, action):
+    """Only the paired action handler supplies an ID, from the room agent."""
+    fields = {"FavoritePhoto": {"isFavorite": True}, "ArchivePhoto": {"visibility": "archive"}}
+    if action not in fields or not write_key.exists():
+        raise web.HTTPForbidden()
+    asset = str(UUID(asset))
+    conf = json.loads(config.read_text())
+    url = conf["url"].rstrip("/") + "/api/assets/" + asset
+    if not url.startswith("https://"):
+        raise web.HTTPServiceUnavailable()
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=6)) as client:
+        async with client.get(url, headers={"x-api-key": conf["key"]}, allow_redirects=False) as response:
+            if response.status != 200:
+                raise web.HTTPConflict()
+            before = await response.json()
+            if before.get("id") != asset or not eligible(before, "timeline"):
+                raise web.HTTPConflict()
+        async with client.put(url, headers={"x-api-key": write_key.read_text().strip()},
+                              json=fields[action], allow_redirects=False) as response:
+            if response.status != 200:
+                raise web.HTTPBadGateway()
+            after = await response.json()
+            if after.get("id") != asset:
+                raise web.HTTPBadGateway()
+            if action == "ArchivePhoto" and after.get("visibility") != "archive":
+                raise web.HTTPBadGateway()

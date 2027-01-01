@@ -30,6 +30,7 @@ def remember(key):
 
 
 pending = {}
+confirmations = {}
 routes = web.RouteTableDef()
 
 
@@ -153,7 +154,7 @@ async def control(request):
     text = body.get("text", "")
     if action == "Heartbeat":
         return web.Response(status=204)
-    if action not in ("Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
+    if action not in ("Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
                       "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
@@ -166,20 +167,52 @@ async def control(request):
         if not isinstance(delta, list) or len(delta) != 2 or not all(
                 type(v) is int and abs(v) <= 300 for v in delta):
             raise web.HTTPBadRequest()
+    if action in ("FavoritePhoto", "PrepareArchive", "ArchivePhoto"):
+        return await photo_action(session_id(bearer[7:]), action, text)
+    result = await agent_request(action, text)
+    if isinstance(result, dict) and action in ("Timeline", "Recent", "JellyfinRecent", "JellyfinSearch"):
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
+    if result is not True:
+        raise web.HTTPConflict()
+    return web.Response(status=204)
+
+
+async def photo_action(sid, action, text):
+    expected = None
+    if action == "ArchivePhoto":
+        check = confirmations.pop(sid, None)
+        if not check or check[0] != text or check[1] <= time.monotonic():
+            raise web.HTTPConflict()
+        expected = check[2]
+    asset = await agent_request("FrameTarget")
+    if not isinstance(asset, str) or not asset or (expected and asset != expected):
+        raise web.HTTPConflict()
+    if action == "PrepareArchive":
+        code = secrets.token_urlsafe(24)
+        confirmations[sid] = (code, time.monotonic()+25, asset)
+        return web.json_response({"confirmation": code}, headers={"Cache-Control": "no-store"})
+    try:
+        await photos.update_frame(asset, action)
+    except (OSError, ValueError, KeyError, photos.aiohttp.ClientError):
+        raise web.HTTPBadGateway()
+    if action == "ArchivePhoto":
+        await agent_request("FrameArchived", asset)
+    return web.Response(status=204)
+
+
+async def agent_request(action, text=""):
+    if socket is None or socket.closed:
+        raise web.HTTPServiceUnavailable()
     uid = secrets.token_hex(12)
     pending[uid] = future = asyncio.get_running_loop().create_future()
     try:
         await socket.send_json(dict(id=uid, action=action, text=text))
-        result = await asyncio.wait_for(future, 18)
-        if isinstance(result, dict) and action in ("Recent", "JellyfinRecent", "JellyfinSearch"):
-            return web.json_response(result, headers={"Cache-Control": "no-store"})
-        if result is not True:
-            raise web.HTTPConflict()
+        return await asyncio.wait_for(future, 18)
     except (TimeoutError, ConnectionError):
         raise web.HTTPServiceUnavailable()
     finally:
         pending.pop(uid, None)
-    return web.Response(status=204)
+
 
 
 app = web.Application(client_max_size=2048)

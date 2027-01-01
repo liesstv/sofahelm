@@ -14,6 +14,12 @@ with sync_playwright() as pw:
             events.append(a)
             if a == "JellyfinSearch":
                 assert r.request.post_data_json["text"] == "all man kind"
+            if a == "Timeline":
+                return r.fulfill(json=dict(stamp="video", position=121, duration=3600))
+            if a == "SeekTo":
+                assert r.request.post_data_json["text"] == "video:233"
+            if a == "PrepareArchive":
+                return r.fulfill(json={"confirmation": "mock"})
             if a == "Right":
                 time.sleep(0.12)
             if a in ["JellyfinSearch", "Recent"]:
@@ -41,3 +47,27 @@ with sync_playwright() as pw:
     p.click("#go")
     p.get_by_text("Jellyfin results", exact=True).wait_for(timeout=3000)
     print("recent and search passed")
+
+    p.click("#remote")
+    p.click('[data-key="SeekForward"]', delay=550)
+    p.locator("#scrub").wait_for(timeout=3000)
+    assert "SeekForward" not in events
+    p.locator("#slider").fill("233")
+    p.click("#jump")
+    p.wait_for_timeout(100)
+    assert events[-1] == "SeekTo"
+    p.click('[data-key="SeekBack"]')
+    p.wait_for_timeout(100)
+    assert events[-1] == "SeekBack"
+    p.click("#apps")
+    p.once("dialog", lambda d: d.dismiss())
+    p.click('[data-key="PrepareArchive"]')
+    p.get_by_text("Canceled. Photo unchanged.").wait_for(timeout=3000)
+    assert "ArchivePhoto" not in events
+    p.once("dialog", lambda d: d.accept())
+    p.click('[data-key="PrepareArchive"]')
+    p.get_by_text("Archived in Immich").wait_for(timeout=3000)
+    assert events.count("ArchivePhoto") == 1
+    p.click('[data-key="FavoritePhoto"]')
+    p.get_by_text("♥ Saved to Immich Favorites").wait_for(timeout=3000)
+    print("scrub, skip, favorite, cancel and confirm passed")

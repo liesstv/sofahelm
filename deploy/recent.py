@@ -164,3 +164,130 @@ def jelly_cards(window, origin, search=False):
             if names
         ]
     return []
+
+
+def dismiss_viki_notice(window):
+    if not window:
+        return False
+    for doc in descendants(window, [260]):
+        if doc.get_role_name() != "document web" or not doc.get_state_set().contains(
+            Atspi.StateType.SHOWING
+        ):
+            continue
+        attrs = doc.get_document_attributes()
+        uri = urlsplit(attrs.get("DocURL") or attrs.get("URI", ""))
+        if (
+            uri.scheme != "https"
+            or uri.hostname != "www.viki.com"
+            or "/videos/" not in uri.path
+        ):
+            continue
+        for bar in descendants(doc, [180]):
+            if bar.get_role_name() != "status bar" or bar.get_child_count() > 6:
+                continue
+            children = list(descendants(bar, [15]))
+            match = any(
+                n.get_role_name() == "paragraph"
+                and "Text" in n.get_interfaces()
+                and Atspi.Text.get_text(n, 0, -1).startswith(
+                    "Content protection is limiting video quality."
+                )
+                for n in children
+            )
+            if match:
+                for button in children:
+                    if (
+                        button.get_role_name() == "button"
+                        and button.get_name() == "Close"
+                        and button.get_state_set().contains(Atspi.StateType.SHOWING)
+                    ):
+                        return button.do_action(0)
+    return False
+
+
+def timeline(app, origin, action, text=""):
+    """Use the managed browser's own MPRIS clock, in microseconds."""
+    import hashlib
+
+    if app not in ("Netflix", "Viki", "Jellyfin", "Watch"):
+        return False
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    db = "org.freedesktop.DBus"
+    player = "org.mpris.MediaPlayer2.Player"
+
+    def call(name, interface, method, args=None):
+        path = "/org/freedesktop/DBus" if interface == db else "/org/mpris/MediaPlayer2"
+        return bus.call_sync(
+            name,
+            path,
+            interface,
+            method,
+            args,
+            None,
+            Gio.DBusCallFlags.NONE,
+            1200,
+            None,
+        ).unpack()
+
+    for name in call(db, db, "ListNames")[0]:
+        if not name.startswith("org.mpris.MediaPlayer2."):
+            continue
+        pid = call(db, db, "GetConnectionUnixProcessID", GLib.Variant("(s)", (name,)))[
+            0
+        ]
+        if (
+            not Path(f"/proc/{pid}/cgroup")
+            .read_text()
+            .strip()
+            .endswith("/sofahelm-player.service")
+        ):
+            continue
+        props = call(
+            name,
+            "org.freedesktop.DBus.Properties",
+            "GetAll",
+            GLib.Variant("(s)", (player,)),
+        )[0]
+        meta = props.get("Metadata", {})
+        if props.get("PlaybackStatus") not in ("Playing", "Paused") or not props.get(
+            "CanSeek"
+        ):
+            continue
+        track = meta.get("mpris:trackid", "")
+        url = meta.get("xesam:url", "")
+        if url.startswith("http") and urlsplit(url)[:2] != urlsplit(origin)[:2]:
+            continue
+        duration = meta.get("mpris:length", 0)
+        position = props.get("Position", 0)
+        stamp = hashlib.sha256(
+            json.dumps([name, track, url, meta.get("xesam:title")]).encode()
+        ).hexdigest()[:24]
+        if action == "Timeline":
+            if duration <= 0 or not track.startswith("/"):
+                return False
+            return dict(
+                stamp=stamp,
+                duration=duration // 1000000,
+                position=max(0, position // 1000000),
+            )
+        if action == "SeekTo":
+            code, _, value = text.partition(":")
+            if (
+                code != stamp
+                or not value.isdecimal()
+                or not track.startswith("/")
+                or duration <= 0
+            ):
+                return False
+            target = min(int(value) * 1000000, duration)
+            call(name, player, "SetPosition", GLib.Variant("(ox)", (track, target)))
+        elif action in ("SeekBack", "SeekForward"):
+            delta = -10000000 if action == "SeekBack" else 10000000
+            if duration <= 0 or not track.startswith("/") or "Position" not in props:
+                return False
+            target = max(0, min(duration, position + delta))
+            call(name, player, "SetPosition", GLib.Variant("(ox)", (track, target)))
+        else:
+            return False
+        return True
+    return False

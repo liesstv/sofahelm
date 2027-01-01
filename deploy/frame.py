@@ -77,7 +77,8 @@ class Frame(Gtk.Overlay):
                                   headers={"Authorization": "Bearer " + key},
                                   allow_redirects=False) as response:
                 if response.status == 200:
-                    return BytesIO(await response.read()), unquote(response.headers.get("X-Frame-Caption", ""))
+                    return (BytesIO(await response.read()), unquote(response.headers.get("X-Frame-Caption", "")),
+                            response.headers.get("X-Frame-Asset", ""))
 
     def load(self, mode):
         result = None
@@ -87,7 +88,7 @@ class Frame(Gtk.Overlay):
             except (aiohttp.ClientError, OSError):
                 src = None
             if src:
-                src, caption = src
+                src, caption, asset = src
                 with Image.open(src) as raw:
                     photo = ImageOps.exif_transpose(raw).convert("RGB")
                 size = (1920, 1080)
@@ -97,7 +98,7 @@ class Frame(Gtk.Overlay):
                 canvas.paste(photo, ((1920-photo.width)//2, (1080-photo.height)//2))
                 buf = BytesIO()
                 canvas.save(buf, "JPEG", quality=91)
-                result = buf.getvalue(), caption
+                result = buf.getvalue(), caption, asset
         finally:
             GLib.idle_add(self.ready, mode, result)
 
@@ -114,9 +115,32 @@ class Frame(Gtk.Overlay):
 
     def display(self):
         image = self.images[1] if self.slides.get_visible_child() == self.images[0] else self.images[0]
-        data, caption = self.history[self.index]
+        data, caption, _ = self.history[self.index]
         self.caption.set_label(caption)
         self.caption.set_visible(bool(caption))
         image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
         self.slides.set_visible_child(image)
         print("Immich preview displayed", flush=True)
+
+    def target(self):
+        if not self.active or self.busy or not self.history or self.slides.get_transition_running():
+            return False
+        self.due = time.monotonic() + 30
+        return self.history[self.index][2] or False
+
+    def archived(self, asset):
+        if not self.history:
+            return True
+        current = self.history[self.index]
+        if current[2] == asset:
+            self.history.clear()
+            self.index = -1
+            for image in self.images:
+                image.set_paintable(None)
+            self.caption.set_visible(False)
+            if self.active:
+                self.advance(1)
+        else:
+            self.history = [item for item in self.history if item[2] != asset]
+            self.index = self.history.index(current)
+        return True

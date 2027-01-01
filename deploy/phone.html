@@ -48,7 +48,7 @@ form label{margin:0}
 input{background:#0a141c;border-color:#344b5a}
 input::placeholder{color:#9dafbc}
 form input,form button,form p,#feedback{grid-column:1/-1}
-#feedback{color:var(--mint);overflow-wrap:anywhere}
+#photoStatus,#feedback{color:var(--mint);overflow-wrap:anywhere}
 #feedback:empty{display:none}
 form p{display:none}
 #results button{text-align:left;padding:16px 40px 16px 16px;margin:5px 0;position:relative;overflow-wrap:anywhere}
@@ -57,6 +57,17 @@ form p{display:none}
 #sync{margin-top:16px}
 @media(max-height:740px){.pad{max-width:232px;margin:8px auto}body{padding-top:10px}.line{margin:6px 0}}
 @media(max-width:355px){body{padding-inline:10px}.line button{font-size:13px}section button{font-size:14px}}
+#seek button{-webkit-touch-callout:none;touch-action:none}
+#seek button.holding{background:#246355;color:white}
+#scrub{background:#172936;color:var(--ink);width:min(92vw,440px);border:1px solid #395367;border-radius:24px;padding:20px}
+#scrub::backdrop{background:#02090ecc}
+#scrub h2{margin-top:0}
+#slider{accent-color:var(--mint);padding:0;touch-action:pan-y}
+#marks{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+#target{color:var(--mint);font-weight:700}
+#jump{background:var(--mint);color:#0d2b28}
+#scrubOpen{color:var(--mint);background:#142e34}
+#photoStatus{min-height:0}
 </style>
 <header><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="4" width="28" height="21" rx="6"/><path d="M10 29h12M12 10l9 5-9 5z"/></svg><div><small>SOFAHELM</small><h1>Living room</h1></div></header>
 <output aria-live="polite">Connecting…</output>
@@ -69,6 +80,11 @@ form p{display:none}
 <button data-key="Left" aria-label="Left">◀</button><button id="ok" data-key="Select">Select</button><button data-key="Right" aria-label="Right">▶</button>
 <span></span><button data-key="Down" aria-label="Down">▼</button></div>
 <div class="line"><button data-key="Previous">Previous</button><button data-key="PlayPause">Play / pause</button><button data-key="Next">Next</button></div>
+<div class="line" id="seek"><button data-key="SeekBack">↶ 10s</button><button id="scrubOpen">Scrub</button><button data-key="SeekForward">10s ↷</button></div>
+<dialog id="scrub" aria-labelledby="scrubTitle"><h2 id="scrubTitle">Seek to</h2>
+<div id="marks"><span id="target"></span><span id="duration"></span></div>
+<input type="range" id="slider" aria-label="Playback position" min="0" step="1">
+<div class="line"><button id="cancelJump">Cancel</button><button id="jump">Seek</button></div></dialog>
 <div id="identity" hidden><button id="switch">Switch user</button>
 <p>Choose single sign-on on the TV. At the passkey prompt, choose another device and scan its code with your phone. Bluetooth must be on. Never send a password through the remote.</p></div>
 <details><summary>Touchpad &amp; keyboard</summary>
@@ -85,7 +101,9 @@ form p{display:none}
 <select aria-label="Streaming service"><option value="NetflixSearch">Netflix</option><option value="Search">Viki</option><option value="JellyfinSearch">Jellyfin</option></select>
 <input id="q" maxlength="160" autocomplete="off" required placeholder="Type or dictate on your phone">
 <button id="go">Search on TV</button><div id="feedback" role="status"></div><p>Use the microphone on your keyboard for dictation. Your keyboard’s privacy settings apply.</p></form>
-<h2>Photo frame</h2>
+<h2 id="frameHeading">Photo frame</h2>
+<div id="photoActions"><div class="line"><button data-key="FavoritePhoto">♡ Favorite</button><button data-key="PrepareArchive">Archive…</button></div>
+<div id="photoStatus" role="status"></div></div>
 <div class="line"><button data-key="Frame">Show frame</button><button data-key="Launcher">TV apps</button><button data-key="PlayPause">Pause / play</button></div>
 <div class="line"><button data-key="Sequence">In order</button><button data-key="Shuffle">Shuffle</button><button data-key="Moments">By day</button></div>
 <div class="line"><button data-key="Previous">Previous photo</button><button data-key="Next">Next photo</button></div>
@@ -103,6 +121,9 @@ function view(remote){
  shelf.hidden=true
  document.querySelector('#recent').setAttribute('aria-pressed','false')
  controls.hidden=!remote;main.hidden=remote
+ const photoActions=document.querySelector('#photoActions')
+ if(remote)controls.append(photoActions)
+ else document.querySelector('#frameHeading').after(photoActions)
  const volume=document.querySelector('#volume')
  if(remote)document.querySelector('#identity').before(volume)
  else main.before(volume)
@@ -117,6 +138,7 @@ view(!ticket&&sessionStorage.getItem('view')==='remote')
 const identity=document.querySelector('#identity')
 function account(app){
  sessionStorage.setItem('activeSite',app)
+ document.querySelector('#seek').hidden=app==='Photos'
  identity.hidden=!['Watch','Photos'].includes(app)
  document.querySelector('#switch').textContent='Switch user · '+(app==='Photos'?'Immich':'Watch')
 }
@@ -165,7 +187,40 @@ function send(action,text=''){
 async function deliver(action,text){
  const service={Search:'Viki',NetflixSearch:'Netflix',JellyfinSearch:'Jellyfin'}[action]
  try{
+ const photo=['FavoritePhoto','PrepareArchive','ArchivePhoto'].includes(action)
+ const status=document.querySelector('#photoStatus')
+ if(photo)status.textContent='Checking the current photo…'
  const r=await post('/control',key,{action,text})
+ if(photo){
+  if(!r.ok){
+   status.textContent=r.status===409?'Show a still photo and try again.':r.status===403?'Check pairing and Immich access.':'Could not confirm the change. Check Immich.'
+   return
+  }
+  if(action==='PrepareArchive'){
+   const {confirmation}=await r.json()
+   if(confirm('Archive this photo in Immich? It will leave the main timeline on all devices. You can restore it from Archive.'))return await deliver('ArchivePhoto',confirmation)
+   status.textContent='Canceled. Photo unchanged.'
+   return
+  }
+  status.textContent=action==='FavoritePhoto'?'♥ Saved to Immich Favorites':'Archived in Immich'
+  return
+ }
+ if(action==='Timeline'){
+  if(!r.ok){out.textContent='No seekable timeline. Start a video first.';return}
+  const info=await r.json()
+  slider.max=info.duration;slider.value=info.position;slider.dataset.stamp=info.stamp
+  document.querySelector('#duration').textContent=clock(info.duration)
+  slider.oninput();scrub.showModal();out.textContent='Choose a playback position.'
+  return
+ }
+ if(action==='SeekTo'){
+  out.textContent=r.ok?'Seek sent · '+clock(Number(text.split(':')[1])):'Video changed or unavailable. Open Scrub again.'
+  return
+ }
+ if(action==='SeekBack'||action==='SeekForward'){
+  out.textContent=r.ok?(action==='SeekBack'?'Back 10 seconds':'Forward 10 seconds'):'This player is not ready to seek.'
+  return
+ }
  out.textContent=r.ok?({Up:'↑ Up',Down:'↓ Down',Left:'← Left',Right:'→ Right',VolumeUp:'Volume up',VolumeDown:'Volume down',PlayPause:'Play / pause',Select:'Select',Next:'Next',Previous:'Previous',Move:'Touchpad',Click:'Click',Type:'Text sent'}[action]||'TV accepted '+action):r.status===403?'Scan the current TV code to pair.':'TV unavailable. Try again.'
  if(r.status===409)out.textContent='Wait for the TV app to open, then try again.'
  if(!r.ok){
@@ -189,7 +244,8 @@ async function deliver(action,text){
  if(r.ok&&launches.includes(action)){account(action.replace(/^Switch/,''));q.blur();view(true)}
  if(r.ok&&["Home","Frame","Sequence","Shuffle","Moments"].includes(action)){account("");view(false)}
  if(r.ok&&action==="Launcher")view(true)
- }catch{out.textContent='Connection lost. Try again.';if(service)feedback.textContent=out.textContent}
+ }catch{if(['FavoritePhoto','PrepareArchive','ArchivePhoto'].includes(action))document.querySelector('#photoStatus').textContent='Connection lost. Check Immich.'
+ out.textContent='Connection lost. Try again.';if(service)feedback.textContent=out.textContent}
  finally{if(service){go.disabled=false;go.textContent='Search on TV'}}
 }
 const pad=document.querySelector('#pad'),field=document.querySelector('#type')
@@ -228,6 +284,28 @@ const marks={
  Photos:'M3 5h18v14H3z M3 16l5-5 5 5 3-3 5 5 M16 9h.1',
  Watch:'M4 4h16v16H4z M10 8l6 4-6 4z',
  Home:'M3 11l9-8 9 8 M5 10v11h5v-7h4v7h5V10'
+}
+const scrub=document.querySelector('#scrub'),slider=document.querySelector('#slider')
+function clock(t){
+ t=Math.floor(t)
+ const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60
+ return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')
+}
+slider.oninput=()=>{document.querySelector('#target').textContent=clock(slider.value);slider.setAttribute('aria-valuetext',clock(slider.value))}
+function openScrub(){out.textContent='Reading playback position…';send('Timeline')}
+document.querySelector('#scrubOpen').onclick=openScrub
+document.querySelector('#cancelJump').onclick=()=>{scrub.close();out.textContent='Playback unchanged.'}
+document.querySelector('#jump').onclick=()=>{scrub.close();send('SeekTo',slider.dataset.stamp+':'+slider.value)}
+for(const b of document.querySelectorAll('#seek [data-key]')){
+ let timer,held=false
+ b.onpointerdown=e=>{
+  if(!e.isPrimary||e.button!==0)return
+  b.setPointerCapture(e.pointerId);held=false;b.classList.add('holding')
+  timer=setTimeout(()=>{held=true;b.classList.remove('holding');openScrub()},450)
+ }
+ b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>{clearTimeout(timer);b.classList.remove('holding')}
+ b.oncontextmenu=e=>e.preventDefault()
+ b.onclick=e=>{if(!held||e.detail===0)send(b.dataset.key);held=false}
 }
 for(const name of ['Netflix','Viki','Jellyfin','Photos','Watch','Home']){
  const b=document.createElement('button');b.textContent=name==="Photos"?"Immich":name;const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')

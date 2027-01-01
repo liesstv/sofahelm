@@ -87,3 +87,48 @@ class TestPhotoScope(unittest.TestCase):
         self.assertEqual(hub.photos.caption(dict(exifInfo=dict(city="Berlin", state="Berlin"))), "Berlin")
         self.assertEqual(hub.photos.caption(dict(localDateTime="invalid")), "")
         self.assertEqual(hub.photos.caption(dict(exifInfo=None)), "")
+
+
+class TestFrameActions(unittest.IsolatedAsyncioTestCase):
+    async def test_confirmation(self):
+        import json
+        from aiohttp import web
+        with patch.object(hub, "agent_request", return_value="one") as agent, patch.object(hub.photos, "update_frame") as write:
+            reply = await hub.photo_action("phone", "PrepareArchive", "")
+            code = json.loads(reply.body)["confirmation"]
+            with self.assertRaises(web.HTTPConflict):
+                await hub.photo_action("other", "ArchivePhoto", code)
+            agent.return_value = "two"
+            with self.assertRaises(web.HTTPConflict):
+                await hub.photo_action("phone", "ArchivePhoto", code)
+            write.assert_not_awaited()
+            reply = await hub.photo_action("phone", "PrepareArchive", "")
+            code = json.loads(reply.body)["confirmation"]
+            await hub.photo_action("phone", "ArchivePhoto", code)
+            write.assert_awaited_once_with("two", "ArchivePhoto")
+            agent.assert_awaited_with("FrameArchived", "two")
+            with self.assertRaises(web.HTTPConflict):
+                await hub.photo_action("phone", "ArchivePhoto", code)
+            await hub.photo_action("phone", "FavoritePhoto", "ignored")
+            write.assert_awaited_with("two", "FavoritePhoto")
+
+    async def test_native_fields(self):
+        from unittest.mock import MagicMock
+        asset = "c78227dd-084b-42fe-9c78-d6b8fb50ea10"
+        photos = hub.photos
+        client = MagicMock()
+        read = client.get.return_value.__aenter__.return_value
+        read.status = 200
+        read.json.return_value = dict(id=asset, visibility="timeline", type="IMAGE",
+                                      isArchived=False, isTrashed=False)
+        saved = client.put.return_value.__aenter__.return_value
+        saved.status = 200
+        saved.json.return_value = dict(id=asset, visibility="archive")
+        with patch.object(photos, "write_key") as key, patch.object(photos, "config") as config, patch.object(photos.aiohttp, "ClientSession") as session:
+            session.return_value.__aenter__.return_value = client
+            config.read_text.return_value = '{"url":"https://room.invalid","key":"read"}'
+            key.read_text.return_value = "write"
+            for action, fields in [("FavoritePhoto", {"isFavorite": True}), ("ArchivePhoto", {"visibility":"archive"})]:
+                await photos.update_frame(asset, action)
+                client.put.assert_called_with("https://room.invalid/api/assets/"+asset,
+                                               headers={"x-api-key":"write"}, json=fields, allow_redirects=False)

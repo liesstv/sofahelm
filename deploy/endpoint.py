@@ -552,6 +552,16 @@ def press(name, text):
     browser_window = active_browser()
     if browser_window is None:
         return False
+    if name in ("SeekBack", "SeekForward"):
+        if not netflix:
+            return False
+        for doc in recent.descendants(browser_window, [300]):
+            if doc.get_role_name() == "document web" and doc.get_state_set().contains(Atspi.StateType.SHOWING):
+                attrs = doc.get_document_attributes()
+                url = urlsplit(attrs.get("DocURL") or attrs.get("URI", ""))
+                if url.hostname == "www.netflix.com" and url.path.startswith("/watch/"):
+                    return send_input("Left" if name == "SeekBack" else "Right")
+        return False
     if name in ("Select", "Click", "Back", "Escape"):
         card_cache.clear()
     if name in ("Select", "PlayPause"):
@@ -631,6 +641,8 @@ def monitor():
     global last_media
     if player and current_app in ("Netflix", "Viki", "Watch"):
         try:
+            if current_app == "Viki":
+                recent.dismiss_viki_notice(active_browser())
             media = recent.playing(current_app, current_origin)
             if media and media != last_media:
                 recent.remember(current_app, *media)
@@ -856,6 +868,21 @@ async def run_agent():
                             try:
                                 action = event["action"]
                                 text = event.get("text", "")
+                                if action == "FrameTarget":
+                                    ok = frame.target()
+                                    return False
+                                if action == "FrameArchived":
+                                    ok = frame.archived(text)
+                                    return False
+                                if action in ("Timeline", "SeekTo", "SeekBack", "SeekForward"):
+                                    if player and not window.is_active():
+                                        try:
+                                            ok = recent.timeline(current_app, current_origin, action, text)
+                                        except (OSError, GLib.Error, ValueError):
+                                            ok = False
+                                        if not ok and action in ("SeekBack", "SeekForward") and netflix:
+                                            ok = press(action, "")
+                                    return False
                                 if action == "Recent":
                                     ok = recent.listing()
                                     return False

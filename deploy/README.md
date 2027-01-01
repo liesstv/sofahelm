@@ -83,3 +83,13 @@ Search shows a pending message immediately. Jellyfin results open a details page
 The remote sends a heartbeat every 20 seconds while visible. After 90 seconds without a heartbeat or command, the agent requests a pairing window over the active app. Returning to a valid remote or scanning the QR dismisses the window. A locked phone can trigger recovery. Reload an already open remote after upgrading the phone UI.
 
 Run `python3 tests/pilot_phone.py` from the repository root with Playwright Chromium installed to test search, recent titles and a burst of directional commands against a simulated controller.
+
+### Frame actions
+
+The optional controller-only file `/etc/sofahelm-frame-write.key` must contain a separate Immich key with asset.update for the same owner as the frame. Set root ownership, group sofahelm and mode 0640. Every paired remote can favorite or archive the displayed asset. Favorite adds it to Immich Favorites. Archive removes it from the main timeline across devices. Restore it in Immich Archive. The confirmation expires after 25 seconds, is bound to the paired session and fails if the displayed photo changes. No asset identifier is sent to the phone.
+
+### Seeking
+
+Tap either 10-second button to skip. Hold for 450 ms or tap Scrub to fetch the managed browser's media position. Drag to a time, then tap Seek. The controller rejects a changed track. Netflix, Jellyfin, Viki and Watch depend on the browser exposing a seekable MPRIS session. Live streams, ads or restricted players may lack a duration or disable seeking. Netflix also accepts arrow-key skips while its player is open.
+
+Viki's English video-quality status message is closed only on its video page. Display protection and resolution limits remain in effect.
