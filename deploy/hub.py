@@ -89,7 +89,7 @@ async def control(request):
     body = await request.json()
     action = body.get("action")
     text = body.get("text", "")
-    if action not in ("Viki", "Home", "Sound", "Mute", "Search", "Jellyfin", "Photos") or not isinstance(text, str) or len(text) > 160:
+    if action not in ("Netflix", "NetflixSearch", "Viki", "Home", "Sound", "Mute", "Search", "Jellyfin", "Photos") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     uid = secrets.token_hex(12)
     pending[uid] = future = asyncio.get_running_loop().create_future()

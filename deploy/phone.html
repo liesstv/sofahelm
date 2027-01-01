@@ -5,7 +5,7 @@
 *{box-sizing:border-box}body{background:#0b1922;color:#effbf9;font:17px system-ui;margin:0 auto;max-width:510px;padding:32px 22px}
 small{color:#74dbc4;letter-spacing:.16em;font-weight:650}h1{font-size:36px;margin:8px 0 20px}
 section{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-button,input{font:inherit;border:0;border-radius:16px;padding:20px 12px;background:#203747;color:white;width:100%}
+button,input,select{font:inherit;border:0;border-radius:16px;padding:20px 12px;background:#203747;color:white;width:100%}
 button:active{background:#397572}button:disabled{opacity:.55}form{margin:28px 0}
 input{margin:10px 0;background:#122834;border:1px solid #55747e}
 form button,section button:first-child{background:#8ae6cd;color:#0b2528;font-weight:bold}
@@ -14,7 +14,8 @@ p{color:#afc5ca;line-height:1.5}output{display:block;margin-bottom:22px;color:#a
 <small>SOFAHELM</small><h1>Living room</h1>
 <output aria-live="polite">Connecting…</output>
 <section></section>
-<form><label for="q">Search Viki</label>
+<form><label for="q">Search on TV</label>
+<select aria-label="Streaming service"><option value="NetflixSearch">Netflix</option><option value="Search">Viki</option></select>
 <input id="q" maxlength="160" autocomplete="off" required placeholder="Type or dictate on your phone">
 <button>Search on TV</button><p>Use the microphone on your keyboard for dictation. Your keyboard’s privacy settings apply.</p></form>
 <script>
@@ -27,14 +28,14 @@ async function post(path,bearer,data){
 async function send(action,text=''){
  try{
  const r=await post('/control',key,{action,text})
- out.textContent=r.ok?'TV accepted '+action:r.status===403?'Scan the current TV code to pair.':'TV unavailable. Try again.'
+ out.textContent=r.ok?'TV accepted '+(action==='NetflixSearch'?'Netflix search':action):r.status===403?'Scan the current TV code to pair.':'TV unavailable. Try again.'
  if(r.ok)q.value=''
  }catch{out.textContent='Connection lost. Try again.'}
 }
-for(const name of ['Home','Mute','Viki','Jellyfin','Photos','Sound']){
+for(const name of ['Netflix','Viki','Home','Mute','Jellyfin','Photos','Sound']){
  const b=document.createElement('button');b.textContent=name;b.onclick=()=>send(name);document.querySelector('section').append(b)
 }
-document.querySelector('form').onsubmit=e=>{e.preventDefault();if(q.value.trim())send('Search',q.value.trim())}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();if(q.value.trim())send(document.querySelector('select').value,q.value.trim())}
 async function pair(){
  if(ticket){
  const r=await post('/pair',ticket,{})

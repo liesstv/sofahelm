@@ -10,4 +10,4 @@ As a household operator I can reproduce the first endpoint on another existing F
 
 ## Enrolled pilot extension
 
-With a private controller explicitly provisioned, scan the visible HDMI code and open the room remote. Reject expired and replayed codes, anonymous commands and unsupported actions. Submit a Viki search from the phone and verify the visible result. Launch configured media sites and return Home. Restart the controller and verify a new code works without touching the laptop. Keep simulated agents isolated.
+With a private controller explicitly provisioned, scan the visible HDMI code and open the room remote. Reject expired and replayed codes, anonymous commands and unsupported actions. Default to Netflix, offer Viki second and submit a Viki search from the phone and verify the visible result. Launch configured media sites and return Home. Restart the controller and verify a new code works without touching the laptop. Keep simulated agents isolated.

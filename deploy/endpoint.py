@@ -22,7 +22,7 @@ from gi.repository import Gtk, GLib, Gdk, GdkPixbuf
 
 runtime = pathlib.Path(os.environ["XDG_RUNTIME_DIR"])
 token = secrets.token_urlsafe(32)
-actions = ["Viki", "Sound", "Home", "Mute"]
+actions = ["Netflix", "Viki", "Home", "Mute", "Sound"]
 config = pathlib.Path("/etc/sofahelm-sites.json")
 sites = json.loads(config.read_text()) if config.exists() else {}
 if sites:
@@ -39,8 +39,10 @@ def dispatch(name, text=""):
             player.terminate()
             threading.Thread(target=player.wait, daemon=True).start()
         window.present()
-    elif name in ("Viki", "Jellyfin", "Photos", "Search"):
-        url = {"Viki": "https://www.viki.com/", **sites}.get(name)
+    elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Search", "NetflixSearch"):
+        url = {"Netflix": "https://www.netflix.com/browse", "Viki": "https://www.viki.com/", **sites}.get(name)
+        if name == "NetflixSearch":
+            url = "https://www.netflix.com/search?" + urlencode({"q": text})
         if name == "Search":
             url = "https://www.viki.com/search?" + urlencode({"q": text})
         if player and player.poll() is None:
@@ -71,7 +73,7 @@ class Remote(BaseHTTPRequestHandler):
 button{padding:22px;margin:6px;border-radius:18px;background:#a0f4dc;font:inherit}</style>
 <h1>SofaHelm</h1><p>Living room</p><main></main><output></output>
 <script>const key=location.hash.slice(1);history.replaceState(null,'','/');
-for(const name of ['Viki','Sound','Home','Mute']){
+for(const name of ['Netflix','Viki','Sound','Home','Mute']){
 const b=document.createElement('button');b.textContent=name;
 b.onclick=async()=>{let out=document.querySelector('output');try{
 let res=await fetch('/'+name,{method:'POST',headers:{Authorization:'Bearer '+key}});
@@ -125,7 +127,7 @@ async def run_agent():
                         def handle(event=data, result=done):
                             ok = False
                             try:
-                                if event["action"] in actions + ["Search"]:
+                                if event["action"] in actions + ["Search", "NetflixSearch"]:
                                     dispatch(event["action"], event.get("text", ""))
                                     ok = True
                             finally:
@@ -144,7 +146,7 @@ async def run_agent():
 def activate(app):
     global window, picture, caption
     window = Gtk.ApplicationWindow(application=app, title="SofaHelm")
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=28,
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=19,
                   halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
     title = Gtk.Label()
     title.set_markup('<span size="48000" weight="bold">SofaHelm</span>')
@@ -152,7 +154,7 @@ def activate(app):
     box.append(Gtk.Label(label="LIVING ROOM    /    Select an app"))
     for name in actions:
         button = Gtk.Button(label=name)
-        button.set_size_request(480, 78)
+        button.set_size_request(460, 68)
         button.connect("clicked", lambda _, n=name: dispatch(n))
         box.append(button)
     window.connect("close-request", lambda *_: True)
