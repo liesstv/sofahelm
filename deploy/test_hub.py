@@ -191,3 +191,28 @@ class TestGuest(AioHTTPTestCase):
         self.assertIn("error",await pad.receive_json(timeout=3))
         await pad.close()
         await ws.close()
+
+
+class TestUnlock(unittest.TestCase):
+    def test_private_session(self):
+        import json, tempfile, time
+        from pathlib import Path
+        from types import SimpleNamespace
+        from aiohttp import web
+        a=hub.approvals
+        with tempfile.TemporaryDirectory() as tmp, patch.object(a,"state",Path(tmp)), patch.object(a,"pending",None):
+            (a.state/"setup").write_text(json.dumps({"hash":a.digest("DEMO"),"expires":time.time()+30}))
+            response=a.enroll("demo")
+            owner=SimpleNamespace(cookies={a.cookie:response.cookies[a.cookie].value})
+            other=SimpleNamespace(cookies={})
+            with self.assertRaises(web.HTTPForbidden):
+                a.enroll("demo")
+            for app in a.protected:
+                a.ask(app)
+                code=json.loads(a.status(owner).body)["id"]
+                self.assertNotIn("id",json.loads(a.status(other).body))
+                with self.assertRaises(web.HTTPForbidden):
+                    a.decide(other,code)
+                self.assertEqual(a.decide(owner,code),app)
+                with self.assertRaises(web.HTTPConflict):
+                    a.decide(owner,code)

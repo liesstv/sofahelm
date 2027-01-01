@@ -1,6 +1,7 @@
 """Single-room pilot controller behind a trusted private TLS proxy."""
 import asyncio
 import photos
+import approvals
 import hmac
 import os
 import json
@@ -74,6 +75,18 @@ async def refresh(ws):
             await presence(ws)
 
 
+@routes.get("/house")
+async def house(request):
+    if not auth(request,secret):raise web.HTTPForbidden()
+    try:
+        data=json.loads(Path("/var/lib/sofahelm-house/summary.json").read_text())
+        if abs(time.time()-data["at"])<1200:
+            return web.json_response(data,headers={"Cache-Control":"no-store"})
+    except (OSError,ValueError,KeyError):
+        pass
+    return web.Response(status=204)
+
+
 @routes.get("/frame")
 async def frame(request):
     if not auth(request, secret):
@@ -103,6 +116,9 @@ async def agent(request):
         async for msg in ws:
             if msg.type == WSMsgType.TEXT:
                 data = msg.json()
+                if data.get("unlock") in approvals.protected:
+                    approvals.ask(data["unlock"])
+                    continue
                 future = pending.get(data.get("id"))
                 if future and not future.done():
                     future.set_result(data.get("ok"))
@@ -235,10 +251,31 @@ async def control(request):
     text = body.get("text", "")
     if action == "Heartbeat":
         return web.Response(status=204)
+    if not isinstance(text,str) or len(text)>160:raise web.HTTPBadRequest()
+    if action=="ReturnApp":
+        result=await agent_request("ReturnApp")
+        if not isinstance(result,dict):raise web.HTTPConflict()
+        if result.get("locked"):
+            approvals.ask(result["locked"])
+            result=json.loads(approvals.status(request).body)|{"locked":result["locked"]}
+        return web.json_response(result,headers={"Cache-Control":"no-store"})
+    if action=="Enroll":return approvals.enroll(text)
+    if action=="ApprovalStatus":return approvals.status(request)
+    if action in approvals.protected:
+        approvals.ask(action)
+        return approvals.status(request)
+    if action in ("Approve","Deny"):
+        selected=approvals.decide(request,text)
+        if action=="Deny":return web.Response(status=204)
+        for seat in list(seats.values()):await seat.close()
+        guests.clear()
+        if not await agent_request("OpenSaved",selected):
+            raise web.HTTPConflict()
+        return web.json_response({"opened":selected},headers={"Cache-Control":"no-store"})
     if action == "InvitePlayer":
         return await game_invite()
-    if action not in ("Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
-                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
+    if action not in ("FrameSettings","SaveFrame","Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
+                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
         raise web.HTTPBadRequest()
@@ -250,14 +287,15 @@ async def control(request):
         if not isinstance(delta, list) or len(delta) != 2 or not all(
                 type(v) is int and abs(v) <= 300 for v in delta):
             raise web.HTTPBadRequest()
-    if action in ("Home", "Frame", "Launcher", "Games", "Netflix", "NetflixSearch", "Viki", "Jellyfin", "JellyfinSearch", "Watch", "Photos", "Search", "SwitchWatch", "SwitchPhotos", "Sequence", "Shuffle", "Moments", "Resume", "JellyfinRecent"):
+    if action in ("Home", "Frame", "Launcher", "Games", "Netflix", "NetflixSearch", "Viki", "Jellyfin", "JellyfinSearch", "Watch", "Photos", "Search", "SwitchWatch", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Sequence", "Shuffle", "Moments", "Resume", "JellyfinRecent"):
+        approvals.pending=None
         for seat in list(seats.values()):
             await seat.close()
         guests.clear()
     if action in ("FavoritePhoto", "PrepareArchive", "ArchivePhoto"):
         return await photo_action(session_id(bearer[7:]), action, text)
     result = await agent_request(action, text)
-    if isinstance(result, dict) and action in ("Pads", "PairPad", "ScanPads", "Timeline", "Recent", "JellyfinRecent", "JellyfinSearch"):
+    if isinstance(result, dict) and action in ("FrameSettings","SaveFrame","Pads", "PairPad", "ScanPads", "Timeline", "Recent", "JellyfinRecent", "JellyfinSearch"):
         return web.json_response(result, headers={"Cache-Control": "no-store"})
     if result is not True:
         raise web.HTTPConflict()

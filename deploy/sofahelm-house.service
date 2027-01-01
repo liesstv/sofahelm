@@ -1,0 +1,17 @@
+[Unit]
+Description=Read weather and solar production for the living room
+After=network-online.target
+[Service]
+Type=oneshot
+User=sofahelm-house
+Group=sofahelm-house
+StateDirectory=sofahelm-house
+StateDirectoryMode=0750
+ExecStart=/usr/bin/python3 -I /opt/sofahelm/house.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0027

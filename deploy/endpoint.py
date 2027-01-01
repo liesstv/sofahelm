@@ -40,6 +40,8 @@ if "Watch" in sites:
     actions.insert(4, "Watch")
 if "Games" in sites:
     actions.insert(5,"Games")
+if "Lingopie" in sites:
+    actions.insert(6,"Lingopie")
 columns = 3 if len(actions)>=9 else 2
 game_room = None
 invite_window = None
@@ -60,7 +62,8 @@ profile_mode = False
 
 
 def stop_player():
-    global player,game_room
+    global player,game_room,suspended,paused_media,saved_app
+    suspended=paused_media=saved_app=False
     if game_room:
         game_room = None
         dismiss_invite()
@@ -391,6 +394,7 @@ watch = False
 
 
 def show_home(frame_on):
+    window.unminimize()
     frame.active = frame_on
     stack.set_visible_child(frame if frame_on else launcher)
     if frame_on:
@@ -542,6 +546,7 @@ def press(name, text):
     global profile_mode, command_number
     if name != "Move":
         command_number += 1
+    if suspended and not window.is_active():return False
     if window.is_active() or not player:
         if not window.is_active():
             return False
@@ -703,11 +708,22 @@ def jelly_poll(generation, attempts, search=False, resume="", finish=None):
     return False
 
 
-def dispatch(name, text="", route="", finish=None, resume=""):
-    global current_app, current_origin, last_media, game_room
+agent_link = None
+requested_routes = {}
+
+
+def dispatch(name, text="", route="", finish=None, resume="", approved=False):
+    global current_app, current_origin, last_media, game_room, saved_app
     card_cache.clear()
     global player, profile_mode, netflix, command_number, watch
     command_number += 1
+    if name in ("Games","Photos","Watch","Lingopie") and not approved:
+        requested_routes[name]=route
+        if agent_link:
+            loop,ws=agent_link
+            asyncio.run_coroutine_threadsafe(ws.send_json({"unlock":name}),loop)
+            caption.set_text("Approve on your enrolled phone")
+        return False
     if name in ("Home", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"):
         stop_player()
         if name in ("Sequence", "Shuffle", "Moments"):
@@ -716,7 +732,7 @@ def dispatch(name, text="", route="", finish=None, resume=""):
             frame.index = -1
         show_home(name != "Launcher")
         window.present()
-    elif name in ("Games", "Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
+    elif name in ("Lingopie", "Games", "Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchGames", "SwitchLingopie", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
         name = name.removeprefix("Switch")
         url = {"Netflix": "https://www.netflix.com/browse", "Viki": "https://www.viki.com/", **sites}.get(name)
         search_choices.clear()
@@ -739,13 +755,17 @@ def dispatch(name, text="", route="", finish=None, resume=""):
         netflix = profile_mode = name in ("Netflix", "NetflixSearch")
         properties = []
         browser = ["/usr/bin/firefox", "--no-remote", "--kiosk", url]
-        if name in ("Watch", "Photos"):
+        if name in ("Watch", "Photos", "Games", "Lingopie"):
             profile = runtime / "sofahelm-private"
             properties = ["--property=RuntimeDirectory=sofahelm-private",
                           "--property=RuntimeDirectoryMode=0700"]
+            if approved:
+                profile=pathlib.Path.home()/".local/state/sofahelm/profiles"/name
+                profile.mkdir(mode=0o700, parents=True,exist_ok=True)
+                properties=[]
             browser = [shutil.which("chromium-browser") or "/usr/bin/chromium",
                        "--user-data-dir=" + str(profile), "--no-first-run",
-                       "--incognito", "--password-store=basic", "--disable-sync",
+                       *([] if approved else ["--incognito"]), "--password-store=basic", "--disable-sync",
                        "--disable-notifications", "--no-default-browser-check",
                        "--force-renderer-accessibility", "--force-device-scale-factor=1.5",
                        "--ozone-platform=wayland", "--kiosk", url]
@@ -755,6 +775,7 @@ def dispatch(name, text="", route="", finish=None, resume=""):
                         "--description=SofaHelm browser", "--property=KillMode=mixed", "--property=TimeoutStopSec=8", "--property=StandardOutput=null",
                         "--property=StandardError=null", *properties, *browser], check=True, timeout=4)
         player = True
+        saved_app=approved
         if name == "Games":
             game_room = secrets.token_hex(12)
         if name in ("Jellyfin", "JellyfinSearch"):
@@ -802,34 +823,51 @@ document.querySelector('main').append(b)}</script>""")
         self.end_headers()
 
 
-recovery = None
-absent = False
+suspended = paused_media = saved_app = absent = False
+
+
+def ensure_frame():
+    if suspended and not window.is_active() and active_browser():
+        KEYS["ShowFrame"]=(Gdk.KEY_Alt_L,Gdk.KEY_Tab)
+        send_input("ShowFrame")
+    return False
 
 
 def recovery_check():
-    global recovery
-    texture = frame.qr.get_paintable()
-    if not absent or not texture or not player or window.is_active():
-        if recovery:
-            recovery.destroy()
-            recovery = None
-    elif recovery is None:
-        recovery = Gtk.Window(application=window.get_application(), decorated=False,
-                              title="Pair a phone", resizable=False)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
-                      margin_top=18, margin_bottom=18, margin_start=18, margin_end=18)
-        box.append(Gtk.Image(paintable=texture, pixel_size=280))
-        box.append(Gtk.Label(label="Scan to reconnect your phone"))
-        recovery.set_child(box)
-        recovery.present()
-    else:
-        recovery.get_child().get_first_child().set_from_paintable(texture)
+    global suspended, paused_media
+    if absent and player and not suspended and not window.is_active():
+        try:
+            paused_media=recent.timeline(current_app,current_origin,"HoldPlayback")
+        except (GLib.Error,OSError,ValueError):
+            paused_media=False
+        suspended=True
+        dismiss_invite()
+        show_home(True)
+        window.present()
+        GLib.timeout_add(700,ensure_frame)
     return True
+
+
+def return_to_app():
+    global suspended,paused_media
+    if not suspended or not player:return False
+    suspended=False
+    frame.active=False
+    window.minimize()
+    if paused_media:
+        try:
+            recent.timeline(current_app,current_origin,"ResumePlayback",paused_media)
+        except (GLib.Error,OSError,ValueError):
+            pass
+        paused_media=False
+    return {"opened":current_app}
 
 
 def set_absent(value):
     global absent
     absent = value
+    frame.unpaired=value
+    frame.refresh_info()
     recovery_check()
     return False
 
@@ -874,11 +912,13 @@ def show_code(code):
     texture = code_texture(code)
     picture.set_from_paintable(texture)
     frame.qr.set_from_paintable(texture)
+    frame.refresh_info()
     caption.set_text("Scan to control this TV or search by phone")
     return False
 
 
 async def run_agent():
+    global agent_link
     credential = pathlib.Path("/etc/sofahelm.key").read_text().strip()
     url = "wss://" + sites["Hub"].split("://")[1] + "/agent"
     delay = 1
@@ -887,11 +927,12 @@ async def run_agent():
             try:
                 async with client.ws_connect(url, heartbeat=15, max_msg_size=4096,
                         headers={"Authorization": "Bearer " + credential}) as ws:
+                    agent_link=(asyncio.get_running_loop(),ws)
                     delay = 1
                     async for msg in ws:
                         data = msg.json()
                         if "game" in data:
-                            if game_room and data["game"]==game_room:
+                            if not suspended and game_room and data["game"]==game_room:
                                 controllers.emit(data["slot"],data["mask"])
                             continue
                         if "qr" in data or "missing" in data:
@@ -910,11 +951,27 @@ async def run_agent():
                             try:
                                 action = event["action"]
                                 text = event.get("text", "")
+                                if action=="ReturnApp":
+                                    if suspended and saved_app:
+                                        ok={"locked":current_app}
+                                    else:
+                                        ok=return_to_app()
+                                    return False
+                                if action=="OpenSaved" and text in ("Games","Watch","Photos","Lingopie"):
+                                    if suspended and saved_app and current_app==text:
+                                        return_to_app()
+                                    else:
+                                        dispatch(text,route=requested_routes.pop(text,""),approved=True)
+                                    ok=True
+                                    return False
+                                if action in ("FrameSettings","SaveFrame"):
+                                    ok=frame.settings(text if action=="SaveFrame" else None)
+                                    return False
                                 if action in ("Pads","PairPad","ScanPads"):
                                     ok=controllers.inventory(action,text)
                                     return False
                                 if action in ("InvitePlayer","GameRoom"):
-                                    if game_room and player:
+                                    if game_room and player and not suspended:
                                         if action=="InvitePlayer":
                                             show_invite(text)
                                         ok=game_room
@@ -930,7 +987,7 @@ async def run_agent():
                                     ok = frame.archived(text)
                                     return False
                                 if action in ("Timeline", "SeekTo", "SeekBack", "SeekForward"):
-                                    if player and not window.is_active():
+                                    if player and not suspended and not window.is_active():
                                         try:
                                             ok = recent.timeline(current_app, current_origin, action, text)
                                         except (OSError, GLib.Error, ValueError):
@@ -962,7 +1019,7 @@ async def run_agent():
                                     return False
                                 if event["action"] in KEYS or event["action"] in ("Move", "Click", "Type"):
                                     ok = press(event["action"], event.get("text", ""))
-                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"]:
+                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchWatch", "SwitchGames", "SwitchLingopie", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"]:
                                     dispatch(event["action"], event.get("text", ""))
                                     ok = True
                             finally:
@@ -974,6 +1031,7 @@ async def run_agent():
                         await ws.send_json({"id": data["id"], "ok": await done})
             except (aiohttp.ClientError, OSError, ValueError, TypeError):
                 pass
+            agent_link=None
             GLib.idle_add(show_code, None)
             await asyncio.sleep(delay)
             delay = min(30, delay * 2)
@@ -1038,6 +1096,10 @@ def activate(app):
     style.load_from_string("""
         window {background: #0b1922; color: #effbf9;}
         label {font-size: 26px;}
+        .house {background: rgba(6,16,24,.70); border-radius: 20px; padding: 18px 25px;}
+        .house label {color: white; font-size: 25px;}
+        .house label:first-child {font-size: 32px; font-weight: 650;}
+        .house label:last-child {color: #9af0d4;}
         .photo-caption {background: rgba(6,16,24,0.68); color: white; border-radius: 18px; padding: 14px 24px; font-size: 29px; font-weight: 600;}
         .clock {background: rgba(6,16,24,0.62); border-radius: 25px; padding: 18px 32px;}
         .clock label {color: #ffffff; text-shadow: 0 1px 4px #000000;}

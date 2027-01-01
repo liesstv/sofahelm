@@ -24,7 +24,7 @@ After deployment run `ansible-playbook -i /private/inventory deploy/verify.yml -
 
 Use a dedicated Debian guest with python3-aiohttp and a private TLS reverse proxy. Permit TCP 8080 only from the proxy before starting the controller. Enable WebSocket upgrades, force HTTPS and restrict the host to home networks. The guest trusts its proxy. No public ingress or public runner is needed.
 
-Copy hub.py, phone.html, sofahelm-hub.service and install-hub.sh together. Run `sh install-hub.sh` as root in that directory. The script preserves the 48-byte random room secret on upgrades. Transfer /etc/sofahelm.key through an authenticated private channel to the endpoint after account creation, owner root, group sofahelm, mode 0640. Never put its value in inventory, command arguments or logs. Configure the private inventory before applying the endpoint again.
+Copy hub.py, approvals.py, photos.py, phone.html, sofahelm-hub.service and install-hub.sh together. Run `sh install-hub.sh` as root in that directory. The script preserves the 48-byte random room secret on upgrades. Transfer /etc/sofahelm.key through an authenticated private channel to the endpoint after account creation, owner root, group sofahelm, mode 0640. Never put its value in inventory, command arguments or logs. Configure the private inventory before applying the endpoint again.
 
 ```yaml
 sofahelm_sites:
@@ -55,7 +55,7 @@ Volume and mute use GNOME media keys to show the shell's native volume bar above
 
 ### Watch and Immich
 
-Set the optional Watch entry in sofahelm_sites to the HTTPS address of your private video service. Photos points at Immich. These sites launch Chromium in a private session using a temporary systemd runtime directory. The TV does not need to unlock the desktop keyring. Home or switching apps ends the local session. **Switch user** closes the current site and opens a fresh session after confirmation. This does not revoke identity-provider sessions on your other devices.
+Watch, Photos (Immich), Games and Lingopie each have a saved Chromium profile. Choose **Open a guest session** to use a temporary profile instead. Switching users closes the current browser. A provider can still require a fresh sign-in.
 
 Use the remote touchpad to select the identity provider. In Immich choose the configured OAuth sign-in button. Enter your login name using the TV text field. If your provider offers a passkey, choose the phone or another device in the browser prompt. Use Bluetooth and the phone camera to complete the browser's challenge. This QR is separate from room pairing. The remote does not relay passkeys or sign-in codes. Support depends on the browser, phone and identity provider.
 
@@ -104,3 +104,11 @@ For USB, plug in a controller and tap **Controllers → Refresh**. For Bluetooth
 The bridge accepts a fixed button mask via a TV-group-only local socket. It emits gamepad events and releases buttons after 800 ms without input. A disconnected pad is removed after five seconds. Device access stays in the system service. The browser and launcher cannot write to /dev/uinput directly.
 
 Run `python3 tests/pilot_gamepad.py` from the repository root with Playwright Chromium installed for the phone layout and guest tests.
+
+### Phone approval and idle display
+
+Run `sudo -u sofahelm python3 enroll-phone.py` on the controller from a private terminal. Enter the single-use code under **Phone approval** on the paired HTTPS remote within 48 hours. Enrollment replaces the previous approving browser and lasts 90 days. Keep that remote open to receive requests. A request expires after 45 seconds. To revoke enrollment, remove the phone record in /var/lib/sofahelm-approval and invalidate any outstanding setup file.
+
+After 90 seconds without phone activity the TV can cover an app with the photo frame. **Resume app** returns to the existing window and asks for approval again for saved profiles. Supported players pause and resume only if previously playing. Home closes the browser.
+
+Frame settings persist per TV. Optional house data comes from the separate house.py timer. Keep Home Assistant credentials readable only by its service account. Solar value estimates gross generation at $0.192 per kWh. Actual bill savings depend on consumption and export credits.

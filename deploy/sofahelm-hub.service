@@ -3,6 +3,8 @@ Description=SofaHelm room controller
 After=network-online.target
 [Service]
 User=sofahelm
+StateDirectory=sofahelm-approval
+StateDirectoryMode=0700
 RuntimeDirectory=sofahelm-hub
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=restart

@@ -209,7 +209,7 @@ def timeline(app, origin, action, text=""):
     """Use the managed browser's own MPRIS clock, in microseconds."""
     import hashlib
 
-    if app not in ("Netflix", "Viki", "Jellyfin", "Watch"):
+    if app not in ("Netflix", "Viki", "Jellyfin", "Watch", "Lingopie"):
         return False
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     db = "org.freedesktop.DBus"
@@ -249,9 +249,7 @@ def timeline(app, origin, action, text=""):
             GLib.Variant("(s)", (player,)),
         )[0]
         meta = props.get("Metadata", {})
-        if props.get("PlaybackStatus") not in ("Playing", "Paused") or not props.get(
-            "CanSeek"
-        ):
+        if props.get("PlaybackStatus") not in ("Playing", "Paused"):
             continue
         track = meta.get("mpris:trackid", "")
         url = meta.get("xesam:url", "")
@@ -262,6 +260,18 @@ def timeline(app, origin, action, text=""):
         stamp = hashlib.sha256(
             json.dumps([name, track, url, meta.get("xesam:title")]).encode()
         ).hexdigest()[:24]
+        if action == "HoldPlayback":
+            if props.get("PlaybackStatus") == "Playing" and props.get("CanPause"):
+                call(name,player,"Pause")
+                return stamp
+            return False
+        if action == "ResumePlayback":
+            if props.get("PlaybackStatus")=="Paused" and text==stamp:
+                call(name,player,"Play")
+                return True
+            return False
+        if not props.get("CanSeek"):
+            continue
         if action == "Timeline":
             if duration <= 0 or not track.startswith("/"):
                 return False

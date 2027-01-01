@@ -1,0 +1,8 @@
+[Unit]
+Description=Update the home display every five minutes
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=5min
+AccuracySec=15
+[Install]
+WantedBy=timers.target

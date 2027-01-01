@@ -87,6 +87,15 @@ form p{display:none}
 #gamepad .pressed[data-bit]{background:var(--mint);color:#0b1922;transform:translateY(3px);box-shadow:none}
 .options{flex-direction:column;gap:20px}
 @media(orientation:portrait){.gameBody{flex-direction:column}.wing{width:min(74vw,30dvh)}.options{flex-direction:row}.cross button{font-size:22px}}
+#preferences,#trust{margin-top:14px}
+#settings label{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+#settings input{accent-color:var(--mint);width:25px;height:25px;min-height:0}
+#unlock{color:white;background:#152632;border:1px solid #37616b;border-radius:24px;width:min(90vw,410px);padding:20px}
+#unlock::backdrop{background:#061017c9}
+#unlock button,#setup button{margin:5px 0}
+#allow,#enroll{background:var(--mint);color:#0b1922}
+section button:nth-child(7){--tone:#ffa088;display:flex;align-items:center;justify-content:center;grid-column:1/-1;padding:7px}
+section button:nth-child(7) svg{width:24px}
 </style>
 <header><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="4" width="28" height="21" rx="6"/><path d="M10 29h12M12 10l9 5-9 5z"/></svg><div><small>SOFAHELM</small><h1>Living room</h1></div></header>
 <output aria-live="polite">Connecting…</output>
@@ -103,6 +112,7 @@ form p{display:none}
 <div class="cross face"><i></i><button data-bit="3">Y</button><i></i><button data-bit="2">X</button><i></i><button data-bit="1">B</button><i></i><button data-bit="0">A</button></div></div>
 </div></dialog>
 <div id="controls" hidden>
+<button data-key="ReturnApp">Resume app</button>
 <div id="gameTools" hidden>
 <div class="line"><button id="usePad">Play here</button><button data-key="InvitePlayer">Invite player</button><button id="devices">Controllers</button></div>
 <div id="deviceList" hidden>
@@ -139,12 +149,25 @@ form p{display:none}
 <input id="q" maxlength="160" autocomplete="off" required placeholder="Type or dictate on your phone">
 <button id="go">Search on TV</button><div id="feedback" role="status"></div><p>Use the microphone on your keyboard for dictation. Your keyboard’s privacy settings apply.</p></form>
 <h2 id="frameHeading">Photo frame</h2>
+<button data-key="ReturnApp">Resume app</button>
 <div id="photoActions"><div class="line"><button data-key="FavoritePhoto">♡ Favorite</button><button data-key="PrepareArchive">Archive…</button></div>
 <div id="photoStatus" role="status"></div></div>
 <div class="line"><button data-key="Home">Home</button><button data-key="Launcher">TV apps</button><button data-key="PlayPause">Pause / play</button></div>
 <div class="line"><button data-key="Sequence">In order</button><button data-key="Shuffle">Shuffle</button><button data-key="Moments">By day</button></div>
 <div class="line"><button data-key="Previous">Previous photo</button><button data-key="Next">Next photo</button></div>
+<details id="preferences"><summary>Frame settings</summary>
+<div class="line"><button data-layout="quiet">Minimal</button><button data-layout="normal">Balanced</button><button data-layout="full">All info</button></div>
+<div id="settings"></div>
+<p>Changes are saved on this TV. The pairing code returns if the remote disconnects.</p>
+</details>
+<details id="trust"><summary>Phone approval</summary>
+<p id="trustState">Enroll this browser to approve saved TV sessions.</p>
+<div id="setup"><input id="setupCode" type="password" maxlength="32" placeholder="One-time setup code" aria-label="One-time setup code" autocomplete="off"><button id="enroll">Enroll this phone</button></div>
+<p>Only enroll your own phone. Closing an app locks its saved profile. Guest sessions use separate temporary storage.</p></details>
 </main>
+<dialog id="unlock"><h2 id="unlockTitle">Approve sign-in</h2><p id="unlockNote"></p>
+<button id="allow">Allow on TV</button><button id="private">Open a guest session</button>
+<button id="deny">Cancel</button></dialog>
 <script>
 const out=document.querySelector('output'),q=document.querySelector('#q')
 let key=sessionStorage.getItem('session'),ticket=location.hash.slice(1)
@@ -257,20 +280,72 @@ async function joinPlayer(){
  reconnect.textContent='Reconnect';reconnect.onclick=startPad;document.body.append(reconnect)
  startPad()
 }
+const options={clock:'Time and date',photo:'Photo date and location',weather:'Weather and 24h range',rain:'Next rain',solar:'Solar production',qr:'Remote QR code'}
+const prefs=document.querySelector('#preferences'),settings=document.querySelector('#settings')
+function showSettings(data){
+ settings.replaceChildren()
+ for(const [k,label] of Object.entries(options)){
+  const row=document.createElement('label'),box=document.createElement('input')
+  box.type='checkbox';box.checked=!!data[k];box.dataset.setting=k
+  box.onchange=()=>send('SaveFrame',JSON.stringify(Object.fromEntries([...settings.querySelectorAll('input')].map(i=>[i.dataset.setting,i.checked]))))
+  row.append(document.createTextNode(label),box);settings.append(row)
+ }
+}
+prefs.ontoggle=()=>{if(prefs.open)send('FrameSettings')}
+for(const b of document.querySelectorAll('[data-layout]'))b.onclick=()=>{
+ const selected={quiet:[],normal:['clock','photo','weather','qr'],full:Object.keys(options)}[b.dataset.layout]
+ send('SaveFrame',JSON.stringify(Object.fromEntries(Object.keys(options).map(k=>[k,selected.includes(k)]))))
+}
+const unlock=document.querySelector('#unlock'),allow=document.querySelector('#allow'),setup=document.querySelector('#setup')
+const protectedApps=['Watch','Photos','Games','Lingopie']
+let enrolled=false,requestId='',requestApp='',dismissed=''
+function approval(data,app){
+ enrolled=!!data.enrolled
+ setup.hidden=enrolled
+ document.querySelector('#trustState').textContent=enrolled?'This browser can approve saved sessions.':'Enter your private setup code to enroll this browser.'
+ if(!data.id&&!app){
+  if(!data.waiting&&unlock.open)unlock.close()
+  return
+ }
+ if(data.id&&data.id===dismissed)return
+ requestId=data.id||''
+ requestApp=data.app||app
+ document.querySelector('#unlockTitle').textContent='Open '+(requestApp==='Photos'?'Immich':requestApp)+'?'
+ document.querySelector('#unlockNote').textContent=requestId?'Allow the living room TV to use your saved profile? Only approve if you requested this.':'Waiting for your enrolled phone. Open its remote to approve, or choose a guest session.'
+ allow.hidden=!requestId
+ if(!unlock.open)unlock.showModal()
+}
+async function approvalStatus(){
+ if(guest||!key||document.hidden||game.open)return
+ try{
+  const r=await post('/control',key,{action:'ApprovalStatus'})
+  if(r.ok&&r.status===200)approval(await r.json())
+ }catch{}
+}
+document.querySelector('#enroll').onclick=()=>{
+ const input=document.querySelector('#setupCode')
+ if(input.value.trim())send('Enroll',input.value.trim())
+ input.value=''
+}
+allow.onclick=()=>{if(requestId){dismissed=requestId;unlock.close();send('Approve',requestId)}}
+document.querySelector('#deny').onclick=()=>{if(requestId){dismissed=requestId;send('Deny',requestId)}unlock.close()}
+unlock.oncancel=()=>document.querySelector('#deny').click()
+document.querySelector('#private').onclick=()=>{dismissed=requestId;unlock.close();send('Switch'+requestApp)}
+setInterval(()=>{if(enrolled||unlock.open)approvalStatus()},3000)
 function account(app){
  tools.hidden=app!=="Games"
  deviceList.hidden=true
  sessionStorage.setItem('activeSite',app)
  document.querySelector('#seek').hidden=['Photos','Games'].includes(app)
- identity.hidden=!['Watch','Photos'].includes(app)
- document.querySelector('#switch').textContent='Switch user · '+(app==='Photos'?'Immich':'Watch')
+ identity.hidden=!protectedApps.includes(app)
+ document.querySelector('#switch').textContent='Guest session · '+(app==='Photos'?'Immich':app)
 }
 account(sessionStorage.getItem('activeSite')||'')
 document.querySelector('#switch').onclick=()=>{
  const app=sessionStorage.getItem('activeSite')
- if(['Watch','Photos'].includes(app)&&confirm('Clear this app’s TV sign-in and open a new login?'))send('Switch'+app)
+ if(protectedApps.includes(app)&&confirm('Lock your saved profile and open a temporary guest session?'))send('Switch'+app)
 }
-const launches=['Games','Watch','SwitchWatch','SwitchPhotos','Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
+const launches=['Lingopie','SwitchLingopie','SwitchGames','Games','Watch','SwitchWatch','SwitchPhotos','Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
 let queue=Promise.resolve()
 function showShelf(search,items){
  view(false);main.hidden=true;shelf.hidden=false
@@ -314,6 +389,29 @@ async function deliver(action,text){
  const status=document.querySelector('#photoStatus')
  if(photo)status.textContent='Checking the current photo…'
  const r=await post('/control',key,{action,text})
+ if(action==='ReturnApp'){
+  if(!r.ok){out.textContent='No suspended app. Check Recent for previous shows.';return}
+  const data=await r.json()
+  if(data.locked){approval(data,data.locked);return}
+  account(data.opened);view(true);out.textContent='Returned to '+(data.opened==='Photos'?'Immich':data.opened)
+  return
+ }
+ if(action==='FrameSettings'||action==='SaveFrame'){
+  if(r.ok){showSettings(await r.json());out.textContent=action==='SaveFrame'?'Frame settings saved':'Frame settings'}
+  else out.textContent='Could not update frame settings.'
+  return
+ }
+ if(action==='Enroll'){
+  if(r.ok){approval(await r.json());out.textContent='Phone enrolled.'}
+  else document.querySelector('#trustState').textContent='Check the setup code and your TV pairing.'
+  return
+ }
+ if(protectedApps.includes(action)&&r.status===200){approval(await r.json(),action);return}
+ if(action==='Approve'){
+  if(r.ok){const data=await r.json();account(data.opened);view(true);out.textContent='Approved. Opening on TV.'}
+  else out.textContent='Request expired. Open the app again.'
+  return
+ }
  if(photo){
   if(!r.ok){
    status.textContent=r.status===409?'Show a still photo and try again.':r.status===403?'Check pairing and Immich access.':'Could not confirm the change. Check Immich.'
@@ -414,6 +512,7 @@ const marks={
  Jellyfin:'M12 3L2 20Q12 17 22 20Z M12 10l-2 4h4z',
  Photos:'M3 5h18v14H3z M3 16l5-5 5 5 3-3 5 5 M16 9h.1',
  Watch:'M4 4h16v16H4z M10 8l6 4-6 4z',
+ Lingopie:'M3 4h18v13H11l-6 4v-4H3z M7 9h10 M7 13h6',
  Games:'M8 5h8q4 0 5 8l1 5q-1 4-6-2H8q-5 6-6 2l1-5q1-8 5-8 M6 10h4 M8 8v4 M15 11h.1 M18 9h.1',
  Home:'M3 11l9-8 9 8 M5 10v11h5v-7h4v7h5V10'
 }
@@ -439,7 +538,7 @@ for(const b of document.querySelectorAll('#seek [data-key]')){
  b.oncontextmenu=e=>e.preventDefault()
  b.onclick=e=>{if(!held||e.detail===0)send(b.dataset.key);held=false}
 }
-for(const name of ['Netflix','Viki','Jellyfin','Photos','Watch','Games']){
+for(const name of ['Netflix','Viki','Jellyfin','Photos','Watch','Games','Lingopie']){
  const b=document.createElement('button');b.textContent=name==="Photos"?"Immich":name;const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true')
  icon.innerHTML='<path stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="'+marks[name]+'"/>'
@@ -474,5 +573,5 @@ async function heartbeat(){
 }
 setInterval(heartbeat,20000)
 document.addEventListener('visibilitychange',heartbeat)
-pair().then(heartbeat).catch(()=>out.textContent='Unable to pair. Scan again.')
+pair().then(approvalStatus).then(heartbeat).catch(()=>out.textContent='Unable to pair. Scan again.')
 </script></html>
