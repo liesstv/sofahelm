@@ -8,6 +8,8 @@
 
 ## Deployment boundary
 
+Households choose their own subscriptions and local streams. [ADR 0017](adr/0017-media-sources.md) defines how one source registry will drive the phone and TV and when a service needs a new adapter.
+
 Use a private LAN origin with trusted TLS and an always-on Linux server. Household configuration stays outside this public repository.
 
 ## Boundaries and stack

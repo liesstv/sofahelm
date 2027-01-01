@@ -17,6 +17,7 @@ Initialized with [GitHub Spec Kit](https://github.com/github/spec-kit) v1.5.1 an
 - [0003 · Separate speech from navigation](docs/adr/0003-speech.md)
 - [0004 · Fail silent on headphone loss](docs/adr/0004-quiet-audio.md)
 - [0005 · Bind QR entry to one field](docs/adr/0005-scan-to-type.md)
+- [0017 · Configure media sources by type and capability](docs/adr/0017-media-sources.md)
 
 ## License
 
