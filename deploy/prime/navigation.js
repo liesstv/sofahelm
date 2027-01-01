@@ -80,3 +80,77 @@ addEventListener('keydown',e=>{
   e.preventDefault();e.stopImmediatePropagation()
   if(next)choose(next.a)
 },true)
+
+// Detail pages have a primary Resume action and a separate episode grid.
+let playback, detailPath='', selectedAt=0
+function playChoices(){
+  const result=[]
+  for(const node of document.querySelectorAll('button,[role=button]')){
+    if(node.matches(':disabled,[aria-disabled=true]'))continue
+    const label=(node.getAttribute('aria-label')||node.innerText||'').trim().replace(/\s+/g,' ')
+    if(!/^(?:Included with Prime, )?(?:Play|Resume|Watch now|Watch episode 1)(?: (?:S\d+ E\d+|Episode \d+|movie|from beginning))?$/i.test(label))continue
+    if(/buy|rent|trial|subscribe|purchase|trailer|[$£€]/i.test(node.innerText||''))continue
+    const b=node.getBoundingClientRect()
+    if(b.width<60||b.height<24||!node.checkVisibility({visibilityProperty:true}))continue
+    result.push({node,x:b.left+b.width/2,y:b.top+b.height/2})
+  }
+  return result
+}
+function highlightPlay(item){
+  playback?.removeAttribute('data-sofa-play')
+  playback=item.node
+  playback.setAttribute('data-sofa-play','')
+  playback.focus({preventScroll:true})
+  playback.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})
+}
+function details(){
+  if(detailPath!==location.pathname){
+    detailPath=location.pathname
+    playback?.removeAttribute('data-sofa-play')
+    playback=null
+    selectedAt=0
+    reset()
+  }
+  return detailPath.includes('/detail/')&&!obstructed()&&
+    ![...document.querySelectorAll('video')].some(v=>v.currentTime>0&&v.getBoundingClientRect().height>innerHeight*.8)
+}
+setInterval(()=>{
+  if(document.hidden||!details()||playback?.isConnected||selectedAt)return
+  const first=playChoices()[0]
+  if(first)highlightPlay(first)
+},600)
+addEventListener('pointerdown',()=>{
+  if(!location.pathname.includes('/detail/'))return
+  playback?.removeAttribute('data-sofa-play')
+  playback=null
+  selectedAt=Date.now()
+},true)
+addEventListener('keydown',e=>{
+  if(!['Enter',' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)||
+     e.altKey||e.ctrlKey||e.target.matches?.('input,textarea,select,[contenteditable=true]')||!details())return
+  const items=playChoices()
+  if(!items.length)return
+  const current=items.find(t=>t.node===playback)
+  const activate=e.key==='Enter'||e.key===' '
+  if(activate&&!current&&selectedAt)return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  if(activate){
+    if(e.repeat||Date.now()-selectedAt<1200)return
+    selectedAt=Date.now()
+    ;(current||items[0]).node.click()
+    return
+  }
+  if(!current)return highlightPlay(items[0])
+  const horizontal=['ArrowLeft','ArrowRight'].includes(e.key)
+  const sign=['ArrowUp','ArrowLeft'].includes(e.key)?-1:1
+  let next,best=Infinity
+  for(const item of items){
+    const dx=item.x-current.x,dy=item.y-current.y
+    const distance=sign*(horizontal?dx:dy)
+    if(distance<25||(horizontal&&Math.abs(dy)>50))continue
+    const score=distance+Math.abs(horizontal?dy:dx)*.65
+    if(score<best){best=score;next=item}
+  }
+  if(next)highlightPlay(next)
+},true)

@@ -22,3 +22,27 @@ with sync_playwright() as pw:
     page.keyboard.press("Enter")
     page.wait_for_url("**/detail/2")
     browser.close()
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    page = browser.new_page()
+    page.add_init_script(path="deploy/prime/navigation.js")
+    page.route("**/*",lambda r:r.fulfill(content_type="text/html",body="""
+      <style>button{width:230px;height:64px;margin:8px}</style>
+      <button>Watch trailer</button><button>Buy season</button><br>
+      <button>Resume S6 E8</button><button>More ways to watch</button><br>
+      <button aria-label="Included with Prime, Play S6 E1"></button>
+      <button aria-label="Included with Prime, Play S6 E2"></button>
+      <script>document.onclick=e=>window.clicked=e.target.ariaLabel||e.target.innerText</script>"""))
+    page.goto("https://www.primevideo.com/detail/series")
+    page.wait_for_selector("[data-sofa-play]")
+    assert page.locator(":focus").inner_text()=="Resume S6 E8"
+    page.keyboard.press("Enter")
+    assert page.evaluate("window.clicked")=="Resume S6 E8"
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowRight")
+    assert page.locator(":focus").get_attribute("aria-label").endswith("S6 E2")
+    page.wait_for_timeout(1250)
+    page.keyboard.press("Space")
+    assert page.evaluate("window.clicked").endswith("S6 E2")
+    browser.close()
