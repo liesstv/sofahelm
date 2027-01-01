@@ -201,13 +201,20 @@ section button:nth-child(7){--tone:#ffa088}
 <input id="q" maxlength="160" autocomplete="off" required placeholder="Type or dictate on your phone">
 <button id="go">Search on TV</button><div id="feedback" role="status"></div><p>Use the microphone on your keyboard for dictation. Your keyboard’s privacy settings apply.</p></form>
 <h2 id="frameHeading">Photo frame</h2>
+<button data-key="FullVideo">Play current video with sound</button>
 <button data-key="ReturnApp">Resume app</button>
 <div id="photoActions"><div class="line"><button data-key="FavoritePhoto">♡ Favorite</button><button data-key="PrepareArchive">Archive…</button></div><button data-key="ReviewPhoto">Recommend deletion · Review later</button>
 <div id="photoStatus" role="status"></div></div>
 <div class="line"><button data-key="Home">Home</button><button data-key="Launcher">TV apps</button><button data-key="PlayPause">Pause / play</button></div>
 <div class="line"><button data-key="Sequence">In order</button><button data-key="Shuffle">Shuffle</button><button data-key="Moments">By day</button></div>
-<div class="line"><button data-key="Previous">Previous photo</button><button data-key="Next">Next photo</button></div>
+<div class="line"><button data-key="Previous">Previous slide</button><button data-key="Next">Next slide</button></div>
 <details id="preferences"><summary>Frame settings</summary>
+<label>Slideshow content<select id="mediaMode" disabled>
+<option value="mixed">Photos and videos</option>
+<option value="photos">Photos only</option>
+<option value="videos">Videos only</option>
+</select></label>
+<p>Clips play muted for up to 20 seconds. Mixed rotation shows one clip every 8–12 photos.</p>
 <div class="line"><button data-layout="quiet">Minimal</button><button data-layout="normal">Balanced</button><button data-layout="full">All info</button></div>
 <div id="settings"></div>
 <p>Changes are saved on this TV. The pairing code returns if the remote disconnects.</p>
@@ -349,12 +356,20 @@ async function joinPlayer(){
 }
 const options={clock:'Time and date',photo:'Photo date and location',weather:'Weather and 24h range',rain:'Next rain',solar:'Solar production',qr:'Remote QR code',motion:'Photo motion'}
 const prefs=document.querySelector('#preferences'),settings=document.querySelector('#settings')
+const mediaMode=document.getElementById('mediaMode')
+function saveDisplay(){
+ const values=Object.fromEntries([...settings.querySelectorAll('input')].map(i=>[i.dataset.setting,i.checked]))
+ send('SaveFrame',JSON.stringify({...values,media:mediaMode.value}))
+}
+mediaMode.onchange=saveDisplay
 function showSettings(data){
+ mediaMode.value=data.media||'mixed'
+ mediaMode.disabled=false
  settings.replaceChildren()
  for(const [k,label] of Object.entries(options)){
   const row=document.createElement('label'),box=document.createElement('input')
   box.type='checkbox';box.checked=!!data[k];box.dataset.setting=k
-  box.onchange=()=>send('SaveFrame',JSON.stringify(Object.fromEntries([...settings.querySelectorAll('input')].map(i=>[i.dataset.setting,i.checked]))))
+  box.onchange=saveDisplay
   row.append(document.createTextNode(label),box);settings.append(row)
  }
 }
@@ -617,7 +632,7 @@ function showAlbums(){
 }
 el('albumFilter').oninput=showAlbums
 async function deliver(action,text){
- if(sessionStorage.getItem('activeSite')==='Music'){
+ if(sessionStorage.getItem('activeSite')==='Music'&&main.hidden){
   action=({Previous:'TrackPrev',Next:'TrackNext',PlayPause:'TrackPause'})[action]||action
  }
  const service={Search:'Viki',NetflixSearch:'Netflix',JellyfinSearch:'Jellyfin'}[action]
@@ -648,6 +663,10 @@ async function deliver(action,text){
   account(data.opened);view(true);out.textContent='Returned to '+(data.opened==='Photos'?'Immich':data.opened)
   return
  }
+ if(action==='FullVideo'){
+  status.textContent=r.ok?'Playing from the beginning with sound.':'Wait for a video in the photo frame.'
+  return
+ }
  if(action==='FrameSettings'||action==='SaveFrame'){
   if(r.ok){showSettings(await r.json());out.textContent=action==='SaveFrame'?'Frame settings saved':'Frame settings'}
   else out.textContent='Could not update frame settings.'
@@ -661,7 +680,7 @@ async function deliver(action,text){
  }
  if(photo){
   if(!r.ok){
-   status.textContent=r.status===409?'Show a still photo and try again.':r.status===403?'Check pairing and Immich access.':'Could not confirm the change. Check Immich.'
+   status.textContent=r.status===409?'Wait until the next slide has loaded.':r.status===403?'Check pairing and Immich access.':'Could not confirm the change. Check Immich.'
    return
   }
   if(action==='PrepareArchive'){
@@ -839,7 +858,7 @@ for(const name of ['Netflix','Viki','Jellyfin','Photos','Watch','Games','Lingopi
 }
 document.querySelector('form').onsubmit=e=>{
  e.preventDefault()
- const provider=document.querySelector('select'),term=q.value.trim()
+ const provider=document.querySelector('form select'),term=q.value.trim()
  if(!term||go.disabled)return
  go.disabled=true;go.textContent='Searching '+provider.selectedOptions[0].text+'…'
  feedback.textContent=out.textContent=go.textContent+' “'+term+'”'

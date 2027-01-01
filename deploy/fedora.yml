@@ -34,7 +34,7 @@
       notify: Validate SSH
     - name: Install display and media tools
       ansible.builtin.dnf:
-        name: [firefox, python3-gobject, gtk4, libva-utils, wireplumber, bluez, python3-aiohttp, qrencode, chromium, python3-pillow]
+        name: [firefox, python3-gobject, gtk4, libva-utils, wireplumber, bluez, python3-aiohttp, qrencode, chromium, python3-pillow, gstreamer1-plugin-gtk4, gstreamer1-plugins-good, gstreamer1-plugins-bad-free]
         state: present
         lock_timeout: 300
     - name: Create locked TV account

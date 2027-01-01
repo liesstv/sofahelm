@@ -86,6 +86,13 @@ class TestPhotoScope(unittest.TestCase):
                         dict(isOffline=True), dict(visibility="locked"), dict(isFavorite=False)]:
             self.assertFalse(hub.photos.eligible(asset | changes, "favorites"))
 
+    def test_video_scope(self):
+        video=dict(type="VIDEO",visibility="timeline",isTrashed=False,isArchived=False,id="a")
+        self.assertTrue(hub.photos.eligible(video,"timeline",kind="VIDEO"))
+        for change in (dict(visibility="locked"),dict(isTrashed=True),dict(isArchived=True),dict(isOffline=True)):
+            self.assertFalse(hub.photos.eligible(video|change,"timeline",kind="VIDEO"))
+        self.assertFalse(hub.photos.candidates([video|dict(originalFileName="Screen Recording.mp4")],"VIDEO"))
+
     def test_groups(self):
         items = [("b", "2026-04-25T11"), ("x", "2026-05-10T12"), ("a", "2026-04-25T09")]
         grouped = hub.photos.order(items, "Moments")

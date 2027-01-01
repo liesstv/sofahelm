@@ -474,8 +474,7 @@ def frame_key(name):
     if name in ("Right", "Next", "Left", "Previous"):
         frame.advance(1 if name in ("Right", "Next") else -1)
     elif name == "PlayPause":
-        frame.paused = not frame.paused
-        frame.due = __import__("time").monotonic() + 30
+        frame.toggle_pause()
         frame.tick()
     else:
         show_home(False)
@@ -1403,6 +1402,9 @@ async def run_agent():
                                             deferred=True
                                             return False
                                     ok=True
+                                    return False
+                                if action=="FullVideo":
+                                    ok=frame.play_video(full=True)
                                     return False
                                 if action in ("FrameSettings","SaveFrame"):
                                     ok=frame.settings(text if action=="SaveFrame" else None)

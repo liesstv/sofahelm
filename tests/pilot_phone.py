@@ -14,6 +14,13 @@ with sync_playwright() as pw:
             events.append(a)
             if a == "JellyfinSearch":
                 assert r.request.post_data_json["text"] == "all man kind"
+            if a == "FrameSettings":
+                return r.fulfill(json={"media":"mixed","clock":True})
+            if a == "SaveFrame":
+                import json
+                state=json.loads(r.request.post_data_json["text"])
+                assert state["media"]=="videos" and state["clock"]
+                return r.fulfill(json=state)
             if a == "Timeline":
                 return r.fulfill(json=dict(stamp="video", position=121, duration=3600))
             if a == "SeekTo":
@@ -45,7 +52,12 @@ with sync_playwright() as pw:
     p.click("#recent")
     p.locator("#results button").first.wait_for(timeout=3000)
     p.click("#apps")
-    p.select_option("select", "JellyfinSearch")
+    p.click("#preferences summary")
+    p.select_option("#mediaMode","videos",timeout=3000)
+    p.get_by_text("Frame settings saved",exact=True).wait_for(timeout=3000)
+    p.click('[data-key="FullVideo"]')
+    p.get_by_text("Playing from the beginning with sound.",exact=True).wait_for(timeout=3000)
+    p.select_option("form select", "JellyfinSearch")
     p.fill("#q", "all man kind")
     p.click("#go")
     p.get_by_text("Jellyfin results", exact=True).wait_for(timeout=3000)

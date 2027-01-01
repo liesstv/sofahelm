@@ -65,11 +65,15 @@ When Immich opens, the launcher checks for its English version announcement duri
 
 Home starts a 30-second slideshow. The clock uses the laptop timezone. Scan the corner QR to pair a phone. Select or click anywhere to show the app launcher. On the frame, Left and Right browse and Space pauses. The phone offers sequence, shuffle and capture-day groups.
 
+Under **Home → Photo frame → Frame settings**, choose Photos only, Photos and videos (the default), or Videos only. Mixed mode requests a muted video after 8–12 new photos. Clips end after about 20 seconds or at the end of the video, whichever comes first. **Play current video with sound** starts the current clip over without the preview limit. Everyone paired with the TV can request this. Previous and Next navigate slides, including videos.
+
+The TV uses GStreamer playbin with gtk4paintablesink and the installed system codecs. Enable Immich video playback for the frame key and use a compatible transcode such as H.264/AAC MP4. The controller relays byte ranges to the authenticated TV for recently issued video previews. It keeps up to 16 grants for an hour and rechecks asset visibility. It stores no video files. Unsupported clips are skipped. Both the TV and paired phone controls can expose private memories to others in the room.
+
 The upper-left caption shows the Immich location and local photo date when available. It omits missing fields. Immich may estimate the date for images without camera metadata. Only the authenticated TV receives the caption. Coordinates and filenames are excluded.
 
 For a private collection, configure /etc/sofahelm-frame.json on the controller only. Set owner root, group sofahelm and mode 0640. Supply an HTTPS Immich base URL as `url`, a read-only Immich API credential as `key` and exactly one `source`. Use an approved album UUID, `favorites`, or explicitly opt into `timeline`. Never commit this file. Set `"mode": "Shuffle"` to start in shuffle mode. Timeline shuffle samples 100 random images per batch, skips likely screenshots and small images, and keeps one per capture day. These filters can miss sensitive photos. The clock stays visible while waiting for the first preview. Later fetch failures leave the last photo on screen. The frame never uses personal browser cookies.
 
-The hub serves previews only to the authenticated room agent. Hidden, archived, offline, trashed and non-image records are skipped. Library modes use a batch of up to 300 photos. Album membership is refreshed every 15 minutes or on mode change. The endpoint keeps up to five rendered frames in memory. Close and restart the endpoint to clear history after changing the authorized source. Capture-day grouping uses local photo dates, without face recognition or external inference.
+The hub serves previews only to the authenticated room agent. Hidden, archived, offline and trashed items are skipped. Library modes use a batch of up to 300 assets per type. Album membership is refreshed at least every 15 minutes when requested. The endpoint keeps up to five rendered frames in memory. Close and restart the endpoint to clear history after changing the authorized source. Capture-day grouping uses local photo dates, without face recognition or external inference.
 
 ### Watch navigation
 

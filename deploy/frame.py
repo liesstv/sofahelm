@@ -1,6 +1,7 @@
 """TV-only frame. Keep decoded pictures in RAM, never expose them to paired phones."""
 
 import asyncio
+import random
 import json
 from datetime import datetime
 from io import BytesIO
@@ -13,7 +14,9 @@ import aiohttp
 from PIL import Image, ImageOps, ImageFilter
 import gi
 gi.require_version("Graphene", "1.0")
-from gi.repository import Gtk, GLib, Gdk, Graphene
+gi.require_version("Gst","1.0")
+from gi.repository import Gtk, GLib, Gdk, Graphene, Gst
+Gst.init(None)
 
 
 class Slide(Gtk.Widget):
@@ -77,6 +80,13 @@ class Frame(Gtk.Overlay):
         ]
         for image in self.images:
             self.slides.add_child(image)
+        self.video=Gtk.Picture(can_shrink=True,visible=False)
+        self.video.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.add_overlay(self.video)
+        self.player=None
+        self.full=False
+        self.remaining=random.randint(8,12)
+        self.connect("unmap",lambda *_:self.stop_video())
         self.info = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
             halign=Gtk.Align.START,
@@ -114,15 +124,18 @@ class Frame(Gtk.Overlay):
         self.options = dict.fromkeys(
             ("clock", "photo", "weather", "rain", "solar", "qr", "motion"), True
         )
+        self.options["media"]="mixed"
         self.path = Path.home() / ".local/state/sofahelm/frame.json"
         try:
             saved = json.loads(self.path.read_text())
             if isinstance(saved, dict):
+                if saved.get("media") in ("photos","mixed","videos"):
+                    self.options["media"]=saved["media"]
                 self.options.update(
                     {
                         k: v
                         for k, v in saved.items()
-                        if k in self.options and type(v) is bool
+                        if k in self.options and k!="media" and type(v) is bool
                     }
                 )
         except (OSError, ValueError):
@@ -171,17 +184,29 @@ class Frame(Gtk.Overlay):
         if text is not None:
             try:
                 new = json.loads(text)
+                if isinstance(new,dict):
+                    new.setdefault("media",self.options["media"])
                 if (
                     not isinstance(new, dict)
                     or new.keys() != self.options.keys()
-                    or any(type(v) is not bool for v in new.values())
+                    or new.get("media") not in ("photos","mixed","videos")
+                    or any(type(v) is not bool for k,v in new.items() if k!="media")
                 ):
                     return False
                 self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
                 tmp.write_text(json.dumps(new))
                 tmp.replace(self.path)
+                changed=self.options["media"]!=new["media"]
                 self.options = new
+                if changed:
+                    self.stop_video()
+                    self.history.clear()
+                    self.index=-1
+                    self.remaining=random.randint(8,12)
+                    self.due=0
+                    if self.active:
+                        self.advance(1)
                 self.refresh_info()
             except (OSError, ValueError):
                 return False
@@ -263,7 +288,86 @@ class Frame(Gtk.Overlay):
             threading.Thread(target=worker, daemon=True).start()
         return True
 
+    def stop_video(self):
+        if self.player:
+            player,self.player=self.player,None
+            player.get_bus().remove_signal_watch()
+            player.set_state(Gst.State.NULL)
+        self.video.set_visible(False)
+        self.video.set_paintable(None)
+        self.full=False
+
+    def play_video(self, full=False):
+        if not self.active or self.busy or not self.history or not self.history[self.index][3]:
+            return False
+        self.stop_video()
+        self.full=full
+        if full:
+            self.paused=False
+        player=Gst.ElementFactory.make("playbin")
+        sink=Gst.ElementFactory.make("gtk4paintablesink")
+        if not player or not sink:
+            return False
+        self.player=player
+        self.video.set_paintable(sink.props.paintable)
+        self.video.set_visible(True)
+        player.props.video_sink=sink
+        if not full:
+            silent=Gst.ElementFactory.make("fakesink")
+            silent.props.sync=True
+            player.props.audio_sink=silent
+            player.props.mute=True
+        key=Path("/etc/sofahelm.key").read_text().strip()
+        def setup(_,source):
+            source.set_property("automatic-redirect",False)
+            headers=Gst.Structure.new_empty("headers")
+            headers.set_value("Authorization","Bearer "+key)
+            source.set_property("extra-headers",headers)
+        player.connect("source-setup",setup)
+        player.props.uri=self.hub+"/frame-video?asset="+self.history[self.index][2]
+        bus=player.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message",self.video_message,player)
+        self.last_position=0
+        self.progress_at=time.monotonic()
+        self.due=time.monotonic()+18
+        player.set_state(Gst.State.PAUSED if self.paused else Gst.State.PLAYING)
+        return True
+
+    def video_message(self,bus,message,player):
+        if self.player!=player:
+            return
+        if message.type==Gst.MessageType.STATE_CHANGED and message.src==player:
+            if message.parse_state_changed()[1]==Gst.State.PLAYING:
+                self.due=float("inf")
+                print("Immich video playing",flush=True)
+        if message.type in (Gst.MessageType.ERROR,Gst.MessageType.EOS):
+            failed=message.type==Gst.MessageType.ERROR
+            if failed:
+                print("Immich video unavailable",message.parse_error()[0].code,flush=True)
+            self.stop_video()
+            self.due=time.monotonic()+(3 if failed else 0)
+
+    def toggle_pause(self):
+        self.paused=not self.paused
+        if self.player:
+            self.progress_at=time.monotonic()
+            self.player.set_state(Gst.State.PAUSED if self.paused else Gst.State.PLAYING)
+        else:
+            self.due=time.monotonic()+30
+
     def tick(self):
+        if self.player:
+            if not self.active:
+                self.stop_video()
+            elif not self.paused:
+                ok,pos=self.player.query_position(Gst.Format.TIME)
+                if ok and pos>self.last_position:
+                    self.progress_at=time.monotonic()
+                    self.last_position=pos
+                if (not self.full and ok and pos>=20*Gst.SECOND) or time.monotonic()-self.progress_at>20:
+                    self.stop_video()
+                    self.due=0
         now = datetime.now().astimezone()
         self.clock.set_markup(
             '<span size="64000" weight="bold">' + now.strftime("%-I:%M %p") + "</span>"
@@ -285,22 +389,25 @@ class Frame(Gtk.Overlay):
         if self.busy:
             self.pending_step = step
             return
+        self.stop_video()
         self.due = time.monotonic() + 30
         if self.history and (step < 0 or self.index < len(self.history) - 1):
             self.index = max(0, self.index + step)
             self.display()
             return
         self.busy = True
-        threading.Thread(target=self.load, args=(self.mode,), daemon=True).start()
+        media=self.options["media"]
+        kind="VIDEO" if media=="videos" or (media=="mixed" and self.remaining<=0) else "IMAGE"
+        threading.Thread(target=self.load,args=(self.mode,media,kind),daemon=True).start()
 
-    async def fetch(self, mode):
+    async def fetch(self, mode,kind):
         key = Path("/etc/sofahelm.key").read_text().strip()
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=14)
         ) as client:
             async with client.get(
                 self.hub + "/frame",
-                params={"mode": mode},
+                params={"mode": mode,"kind":kind},
                 headers={"Authorization": "Bearer " + key},
                 allow_redirects=False,
             ) as response:
@@ -311,11 +418,14 @@ class Frame(Gtk.Overlay):
                         response.headers.get("X-Frame-Asset", ""),
                     )
 
-    def load(self, mode):
+    def load(self, mode,media,kind):
         result = None
         try:
             try:
-                src = asyncio.run(self.fetch(mode)) if self.hub else None
+                src = asyncio.run(self.fetch(mode,kind)) if self.hub else None
+                if not src and media=="mixed" and kind=="VIDEO":
+                    kind="IMAGE"
+                    src=asyncio.run(self.fetch(mode,kind))
             except (aiohttp.ClientError, OSError):
                 src = None
             if src:
@@ -323,7 +433,7 @@ class Frame(Gtk.Overlay):
                 with Image.open(src) as raw:
                     photo = ImageOps.exif_transpose(raw).convert("RGB")
                 panorama = None
-                if photo.width >= 2.2*photo.height:
+                if kind=="IMAGE" and photo.width >= 2.2*photo.height:
                     panorama = ImageOps.contain(photo, (4096,1080))
                 size = (1920, 1080)
                 back = ImageOps.fit(photo, (384, 216)).filter(
@@ -331,20 +441,21 @@ class Frame(Gtk.Overlay):
                 )
                 canvas = back.resize(size)
                 photo = ImageOps.contain(photo, size)
-                canvas.paste(
+                if kind=="IMAGE":canvas.paste(
                     photo, ((1920 - photo.width) // 2, (1080 - photo.height) // 2)
                 )
                 buf = BytesIO()
                 if panorama:
                     canvas = panorama
                 canvas.save(buf, "JPEG", quality=91)
-                result = buf.getvalue(), caption, asset
+                result = buf.getvalue(), caption, asset, kind=="VIDEO"
         finally:
-            GLib.idle_add(self.ready, mode, result)
+            GLib.idle_add(self.ready, mode, media, result)
 
-    def ready(self, mode, result):
+    def ready(self, mode, media, result):
         self.busy = False
-        if mode == self.mode and result and self.active:
+        if mode == self.mode and media==self.options["media"] and result and self.active:
+            self.remaining=random.randint(8,12) if result[3] or self.remaining<=0 else self.remaining-1
             self.history = self.history[-4:] + [result]
             self.index = len(self.history) - 1
             self.display()
@@ -359,13 +470,15 @@ class Frame(Gtk.Overlay):
             if self.slides.get_visible_child() == self.images[0]
             else self.images[0]
         )
-        data, caption, _ = self.history[self.index]
+        data, caption, _, video = self.history[self.index]
         self.refresh_info()
         image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(data)))
         self.slide_count += 1
         image.moving = image.animate = self.options["motion"] and (
             image.texture.get_width() >= 2.2*image.texture.get_height() or self.slide_count%3 == 0)
         self.slides.set_visible_child(image)
+        if video:
+            self.play_video()
         print("Immich preview displayed", flush=True)
 
     def target(self):
@@ -376,7 +489,7 @@ class Frame(Gtk.Overlay):
             or self.slides.get_transition_running()
         ):
             return False
-        self.due = time.monotonic() + 30
+        if not self.player:self.due = time.monotonic() + 30
         return self.history[self.index][2] or False
 
     def archived(self, asset):
@@ -384,6 +497,7 @@ class Frame(Gtk.Overlay):
             return True
         current = self.history[self.index]
         if current[2] == asset:
+            self.stop_video()
             self.history.clear()
             self.index = -1
             for image in self.images:

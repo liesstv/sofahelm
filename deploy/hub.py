@@ -98,9 +98,16 @@ async def frame(request):
     if mode not in ("Default", "Sequence", "Shuffle", "Moments"):
         raise web.HTTPBadRequest()
     try:
-        return await photos.preview(mode)
+        return await photos.preview(mode,request.query.get("kind","IMAGE"))
     except (OSError, ValueError, KeyError, photos.aiohttp.ClientError):
         raise web.HTTPServiceUnavailable()
+
+
+@routes.get("/frame-video")
+async def frame_video(request):
+    if not auth(request,secret):
+        raise web.HTTPForbidden()
+    return await photos.stream_video(request)
 
 
 @routes.get("/agent")
@@ -461,7 +468,7 @@ async def control(request):
         return web.json_response({"opened":selected},headers={"Cache-Control":"no-store"})
     if action == "InvitePlayer":
         return await game_invite()
-    if action not in ("FrameSettings","SaveFrame","Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
+    if action not in ("FullVideo","FrameSettings","SaveFrame","Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
                       "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchJellyfin", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchAmazonMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
