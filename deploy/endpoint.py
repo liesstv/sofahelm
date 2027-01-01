@@ -907,13 +907,50 @@ last_media = None
 search_choices = {}
 
 
+expanded_nebula = None
+
+
+def nebula_fullscreen(browser, route):
+    """Nebula labels its toggle identically in both states. Inspect video bounds first."""
+    if not browser or not route.startswith("/videos/"):
+        return False
+    for doc in recent.descendants(browser,[240]):
+        if doc.get_role_name()!="document web" or not doc.get_state_set().contains(Atspi.StateType.SHOWING):
+            continue
+        attrs=doc.get_document_attributes()
+        url=urlsplit(attrs.get("DocURL") or attrs.get("URI",""))
+        if url[:2]!=("https","nebula.tv") or url.path!=route:
+            continue
+        page=doc.get_extents(Atspi.CoordType.WINDOW)
+        video=None
+        for node in recent.descendants(doc,[550]):
+            role=node.get_role_name()
+            if role=="video":
+                box=node.get_extents(Atspi.CoordType.WINDOW)
+                if box.width<page.width*.35 or box.height<160:
+                    continue
+                if box.width>=page.width*.97 and box.height>=page.height*.97:
+                    return True
+                video=box
+            elif video and role=="button" and node.get_name()=="Full screen" and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                button=node.get_extents(Atspi.CoordType.WINDOW)
+                if video.x<=button.x<=video.x+video.width and video.y<=button.y<=video.y+video.height+80:
+                    return node.do_action(0)
+        break
+    return False
+
+
 def monitor():
-    global last_media
+    global last_media, expanded_nebula
     if player and current_app in ("Netflix", "Viki", "Watch", "Nebula", "Lingopie", "Prime"):
         try:
             if current_app == "Viki":
                 recent.dismiss_viki_notice(active_browser())
             media = recent.playing(current_app, current_origin, active_browser)
+            if media and current_app=="Nebula" and not suspended:
+                target=(launch_generation,media[1])
+                if target!=expanded_nebula and nebula_fullscreen(active_browser(),media[1]):
+                    expanded_nebula=target
             if media and media != last_media:
                 recent.remember(current_app, *media)
                 last_media = media
