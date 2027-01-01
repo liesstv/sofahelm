@@ -177,7 +177,7 @@ def navigate(frame, key):
     """Choose a visible target in the requested direction within the active page."""
     if key not in ("Left", "Right", "Up", "Down"):
         return False
-    if current_app in ("Viki", "Jellyfin", "Nebula"):
+    if current_app in ("Viki", "Jellyfin"):
         grid = browser_cards(frame)
         if grid:
             if not any(c[3] for c in grid):
@@ -854,7 +854,7 @@ def press(name, text):
             return True
         if name=="PlayPause":
             return send_input("MediaToggle")
-    if current_app in ("Prime","Lingopie") and name in ("Left","Right","Up","Down","Select"):
+    if current_app in ("Prime","Lingopie","Nebula") and name in ("Left","Right","Up","Down","Select"):
         return send_input(name, text)
     if navigate(browser_window, name):
         return True
@@ -909,11 +909,11 @@ search_choices = {}
 
 def monitor():
     global last_media
-    if player and current_app in ("Netflix", "Viki", "Watch", "Nebula", "Lingopie"):
+    if player and current_app in ("Netflix", "Viki", "Watch", "Nebula", "Lingopie", "Prime"):
         try:
             if current_app == "Viki":
                 recent.dismiss_viki_notice(active_browser())
-            media = recent.playing(current_app, current_origin)
+            media = recent.playing(current_app, current_origin, active_browser)
             if media and media != last_media:
                 recent.remember(current_app, *media)
                 last_media = media
@@ -1102,8 +1102,8 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
             hint = hint or member or {}
             if name in ("Prime","AmazonMusic"):
                 extensions=[amazon_extension(hint.get("amazon",""))]
-            elif name=="Lingopie":
-                extensions=["--load-extension=/usr/local/lib/sofahelm/lingopie"]
+            elif name in ("Lingopie","Nebula"):
+                extensions=["--load-extension=/usr/local/lib/sofahelm/"+name.lower()]
             elif hint.get("login") and name!="Nebula":
                 extensions=[login_extension(hint)]
             if approved or member:
@@ -1113,7 +1113,7 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
                 properties=[]
             browser = [shutil.which("chromium-browser") or "/usr/bin/chromium",
                        "--user-data-dir=" + str(profile), "--no-first-run",
-                       *extensions, *([] if approved or member or hint or name in ("Lingopie","Prime","AmazonMusic") else ["--incognito"]), "--password-store=basic", "--disable-sync",
+                       *extensions, *([] if approved or member or hint or name in ("Lingopie","Nebula","Prime","AmazonMusic") else ["--incognito"]), "--password-store=basic", "--disable-sync",
                        "--disable-notifications", "--no-default-browser-check",
                        "--force-renderer-accessibility", "--force-device-scale-factor=1.5",
                        "--ozone-platform=wayland", "--kiosk", url]
@@ -1328,11 +1328,11 @@ async def run_agent():
                                     ok=music_button({"btnShuffleQueue"}) if music_mode and suspended else music_shuffle()
                                     return False
                                 if action=="ChannelList":
-                                    ok=[i for i in recent.items if i["app"] in ("Netflix","Viki","Watch","Nebula","Lingopie") and i.get("route")]
+                                    ok=[i for i in recent.items if i["app"] in ("Netflix","Viki","Watch","Nebula","Lingopie","Prime") and i.get("route")]
                                     return False
                                 if action=="Channel":
                                     item=json.loads(text)
-                                    if item["app"] in ("Jellyfin","Netflix","Viki","Watch","Nebula","Lingopie") and item["route"].startswith("/") and not item["route"].startswith("//"):
+                                    if item["app"] in ("Jellyfin","Netflix","Viki","Watch","Nebula","Lingopie","Prime") and item["route"].startswith("/") and not item["route"].startswith("//"):
                                         dispatch(item["app"],route=item["route"],approved=True,member=member if item["app"] not in ("Netflix","Viki") else None)
                                         if item["app"] in ("Jellyfin","Netflix"):
                                             GLib.timeout_add(1600,channel_play,launch_generation,item["route"])

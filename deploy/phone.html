@@ -137,7 +137,7 @@ section button:nth-child(7){--tone:#ffa088}
 <div id="kidGames" hidden><button id="romm">Open RomM on TV</button></div>
 <button id="kidsExit">Leave Kids</button></dialog>
 <div id="person"><strong id="who">Guest</strong><button id="kidsStart">Kids</button><button id="accountButton">Sign in</button></div>
-<nav><button id="apps">Apps</button><button id="recent">Recent</button><button id="remote">Remote</button></nav>
+<nav><button id="apps">Home</button><button id="recent">Recent</button><button id="remote">Remote</button></nav>
 <div id="shelf" hidden><h2 id="heading"></h2><div id="results"></div>
 <button id="sync">Refresh from Jellyfin on TV</button></div>
 <dialog id="gamepad" aria-label="Gamepad">
@@ -172,8 +172,8 @@ section button:nth-child(7){--tone:#ffa088}
 <div class="line"><button id="cancelJump">Cancel</button><button id="jump">Seek</button></div></dialog>
 <div id="musicTools" hidden><div class="line"><button id="albums">Albums</button><button data-key="MusicFrame">Show photos</button><button data-key="ReturnApp">Show music</button></div></div>
 <dialog id="library"><button id="closeAlbums">Close</button><h2>Choose an album</h2><input id="albumFilter" type="search" placeholder="Artist or album"><div id="recordList"></div></dialog>
-<button hidden id="shuffleMusic" data-key="MusicShuffle">Shuffle music</button><div id="identity" hidden><button id="switch">Switch user</button>
-<p>Choose single sign-on on the TV. At the passkey prompt, choose another device and scan its code with your phone. Bluetooth must be on. Never send a password through the remote.</p></div>
+<button hidden id="shuffleMusic" data-key="MusicShuffle">Shuffle music</button><details id="identity" hidden><summary>Account options</summary><button id="switch">Switch user</button>
+<p>Choose single sign-on on the TV. At the passkey prompt, choose another device and scan its code with your phone. Bluetooth must be on. Never send a password through the remote.</p></details>
 <details id="manualEntry"><summary>Touchpad &amp; keyboard</summary>
 <div id="pad">Swipe to move · Tap to click</div>
 <input id="type" maxlength="80" autocomplete="off" autocapitalize="none" placeholder="Type in focused TV field" aria-label="TV text">
@@ -229,9 +229,6 @@ function view(remote){
  shelf.hidden=true
  document.querySelector('#recent').setAttribute('aria-pressed','false')
  controls.hidden=!remote;main.hidden=remote
- const photoActions=document.querySelector('#photoActions')
- if(remote)controls.append(photoActions)
- else document.querySelector('#frameHeading').after(photoActions)
  const volume=document.querySelector('#volume')
  if(remote)document.querySelector('#identity').before(volume)
  else main.before(volume)

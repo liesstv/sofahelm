@@ -1,0 +1,7 @@
+a[data-sofa-video] {
+  outline: 5px solid #91ffe0 !important;
+  outline-offset: 2px !important;
+  border-radius: 9px !important;
+  box-shadow: 0 0 0 8px #071c29 !important;
+  scroll-margin: 108px 24px 92px;
+}

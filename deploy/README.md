@@ -212,3 +212,11 @@ The adapter polls Protect for changes in lastRing every two seconds. It
 opens a local RTSP video stream only while requested or ringing, or fetches
 snapshots for cameras without streaming enabled. RTSP uses TCP port 7447
 on the trusted LAN without encryption. No audio or recordings are stored.
+
+An optional /etc/sofahelm-nebula.json catalog adds public Featured picks
+without requiring viewing history. Supply a JSON list of objects with app
+"Nebula", a title and a relative /videos/slug route. Refresh the snapshot
+when the selection ages. The picker chooses among services with eligible
+titles before selecting an individual title. Hidden services stay excluded.
+Prime Video contributes recently played detail links when the browser exposes
+them. Prime may require a separate Play selection.

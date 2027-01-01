@@ -309,7 +309,9 @@ def pick_channel(pools, played, previous):
     if not fresh:
         fresh=[distinct[next(k for k in played if k in distinct)]]
     alternate=[m for m in fresh if m["app"]!=previous]
-    return secrets.choice(alternate or fresh)
+    eligible=alternate or fresh
+    service=secrets.choice(sorted({item["app"] for item in eligible}))
+    return secrets.choice([item for item in eligible if item["app"]==service])
 
 
 channels = {}
@@ -323,6 +325,11 @@ async def surf(request, direction):
     movies = json.loads(path.read_text()) if path.exists() else []
     movies = [m for m in movies if m.get("app")=="Jellyfin" and
               re.fullmatch(kids.patterns["Jellyfin"],m.get("route",""))]
+    featured=Path("/etc/sofahelm-nebula.json")
+    if featured.exists():
+        movies.extend(m for m in json.loads(featured.read_text()) if m.get("app")=="Nebula"
+                      and re.fullmatch(r"/videos/[a-zA-Z0-9_-]+",m.get("route",""))
+                      and isinstance(m.get("title"),str) and 0<len(m["title"])<=150)
     recent = await agent_request("ChannelList")
     if not isinstance(recent,list):
         raise web.HTTPConflict()

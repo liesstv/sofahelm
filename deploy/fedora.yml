@@ -128,6 +128,12 @@
         dest: /usr/local/lib/sofahelm/prime/
         mode: "0644"
         directory_mode: "0755"
+    - name: Install Nebula TV keyboard navigation
+      ansible.builtin.copy:
+        src: nebula/
+        dest: /usr/local/lib/sofahelm/nebula/
+        mode: "0644"
+        directory_mode: "0755"
     - name: Install Lingopie TV keyboard navigation
       ansible.builtin.copy:
         src: lingopie/

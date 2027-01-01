@@ -34,6 +34,8 @@ with sync_playwright() as pw:
     p.click("#asGuest",timeout=3000)
     p.get_by_text("Paired for this session").wait_for(timeout=3000)
     p.click("#remote")
+    assert p.inner_text("#apps") == "Home"
+    assert not p.is_visible("#photoActions")
     p.evaluate(
         """()=>{const press=a=>document.querySelector('[data-key='+a+']').click();press('Right');setTimeout(()=>{for(let i=0;i<40;i++)press('Right');press('Left')},25)}"""
     )
@@ -50,6 +52,8 @@ with sync_playwright() as pw:
     print("recent and search passed")
 
     p.click("#remote")
+    assert p.inner_text("#apps") == "Home"
+    assert not p.is_visible("#photoActions")
     p.click('[data-key="SeekForward"]', delay=550)
     p.locator("#scrub").wait_for(timeout=3000)
     assert "SeekForward" not in events

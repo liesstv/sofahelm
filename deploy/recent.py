@@ -57,6 +57,7 @@ def route_for(app, origin, uri):
     if urlsplit(origin)[:2] != url[:2] or url.scheme != "https":
         return ""
     patterns = {
+        "Prime": r"/(?:region/[a-z]{2}/)?detail/[a-zA-Z0-9]+/?",
         "Nebula": r"/videos/[\w-]+",
         "Lingopie": r"/app/show/\d+/episode/\d+",
         "Netflix": r"/watch/\d+",
@@ -76,7 +77,7 @@ def route_for(app, origin, uri):
     return ""
 
 
-def playing(app, origin):
+def playing(app, origin, browser=None):
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 
     def call(name, path, interface, method, args=None):
@@ -104,6 +105,18 @@ def playing(app, origin):
         meta = props.get("Metadata", {})
         route = route_for(app, origin, meta.get("xesam:url", ""))
         title = meta.get("xesam:title")
+        if not route and title and browser and app in ("Nebula","Prime","Watch","Lingopie"):
+            # Chromium sometimes omits the page URL in its media metadata.
+            pid=call("org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus",
+                     "GetConnectionUnixProcessID",GLib.Variant("(s)",(name,)))
+            window=browser()
+            if not window or window.get_process_id()!=pid:
+                continue
+            for node in descendants(window,[240]):
+                if node.get_role_name()=="document web" and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                    attrs=node.get_document_attributes()
+                    route=route_for(app,origin,attrs.get("DocURL") or attrs.get("URI",""))
+                    if route:break
         if route and title:
             return title, route
 
