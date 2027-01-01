@@ -31,3 +31,8 @@ Ten consecutive photo/Home cycles succeed on a physical TV. In 100 mixed command
 - FR-007 Bind each scan and commit to an authorized principal and current room, device, connection generation and field instance. Expire challenges at 90 seconds and leases at two minutes. Require a fresh scan after a disconnect.
 
 Use unique synthetic markers for typed text, dictated text and audio. Assert zero occurrences in diagnostic output, state broadcasts and persistent artifacts across success, rejection and disconnect. Keep display text only in volatile field state. Phone OS dictation is governed by its provider. Never assume it is offline.
+
+### Local browser milestone
+- FR-008 Require a signed-in browser, same-origin writes and expiring sessions. Sign-out invalidates access. Broadcast state changes without input contents.
+- FR-009 Pair each simulated TV via a distinct expiring single-use code from the local console. Keep unpaired rooms unavailable.
+- FR-010 Render a local QR image for the active search field. Decode it independently and submit from a second browser context. Erase the URL fragment before login and never grant access from a scan alone.

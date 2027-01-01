@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SofaHelm · Remote</title><link rel="stylesheet" href="/app.css">
+<script defer src="/app.js"></script></head>
+<body><main>
+<header><b>Sofa<span>Helm</span></b><small>LOCAL SIMULATOR</small><button id="logout" hidden>Sign out</button></header>
+<form id="sign" hidden><h1>Connect your remote</h1><label>Temporary login from the simulator<input id="password" required type="password" autocomplete="off"></label><button id="login">Sign in</button></form>
+<section id="controls" hidden>
+<label>Television<select id="room"><option value="living">Living room</option><option value="bedroom">Bedroom</option></select></label>
+<form id="enroll" hidden><h1>Pair this TV</h1><label>One-time room code from the simulator<input id="code" autocomplete="off" required></label><button id="pair">Pair TV</button></form>
+<div id="panel" hidden>
+<article><small>SIMULATED DISPLAY</small><h1 id="app"></h1><p id="display"></p>
+<img id="qr" hidden alt="Scan to type into the current search field">
+<p id="hint" hidden>Valid for 90 seconds · Same computer only<br><a id="local" target="_blank" rel="noopener noreferrer">Open editor in a new tab</a></p></article>
+<nav><button id="home">Home</button><button id="photos">Photos</button><button id="search">Search</button></nav>
+<button id="show" hidden>Type on phone · Show QR</button>
+</div></section>
+<form id="entry" hidden><small id="target"></small><h1>Type on TV</h1><label>Search text<input id="phrase" autocomplete="off" required maxlength="1000"></label>
+<p>Your keyboard’s dictation may use a cloud service. Local speech is still in development.</p>
+<button id="send">Send to TV</button><button type="button" id="cancel">Cancel</button></form>
+<p role="status" id="notice"></p>
+</main></body></html>

@@ -1,0 +1,60 @@
+"""Run from the repository root against a freshly built local demo binary."""
+import io
+import subprocess
+import sys
+from PIL import Image
+import zxingcpp
+from playwright.sync_api import sync_playwright, expect
+
+with subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True) as demo:
+    try:
+        url, key, living, bedroom = [demo.stdout.readline().split()[-1] for _ in range(4)]
+        with sync_playwright() as p:
+            browser = getattr(p,sys.argv[2] if len(sys.argv)>2 else 'chromium').launch()
+            tv = browser.new_page()
+            phone = browser.new_page(viewport={"width":390,"height":844})
+            def login(page):
+                page.fill("#password",key)
+                page.click("#login")
+            tv.goto(url)
+            login(tv)
+            tv.fill("#code",living)
+            tv.click("#pair")
+            tv.click("#photos")
+            expect(tv.locator("#app")).to_have_text("Photos")
+            tv.click("#home")
+            tv.click("#search")
+            tv.click("#show")
+            def scan():
+                png = tv.locator("#qr").screenshot()
+                link = zxingcpp.read_barcode(Image.open(io.BytesIO(png))).text
+                assert tv.locator("#local").get_attribute("href") == link[len(url):]
+                assert link.startswith(url+"/#")
+                phone.goto(link)
+                return link
+            link=scan()
+            login(phone)
+            expect(phone.locator("#entry")).to_be_visible()
+            assert "#" not in phone.url
+            phone.fill("#phrase","La reina de las lágrimas")
+            phone.click("#send")
+            expect(tv.locator("#display")).to_have_text("La reina de las lágrimas")
+            phone.goto(url+"/?again")
+            phone.goto(link)
+            expect(phone.locator("#notice")).to_contain_text("expired")
+            tv.click("#show")
+            phone.goto(url+"/?new")
+            scan()
+            expect(phone.locator("#entry")).to_be_visible()
+            tv.click("#home")
+            expect(phone.locator("#entry")).not_to_be_visible()
+            expect(tv.locator("#display")).to_be_empty()
+            tv.select_option("#room","bedroom")
+            tv.fill("#code",bedroom)
+            tv.click("#pair")
+            expect(tv.locator("#app")).to_have_text("Home")
+            assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            browser.close()
+            print("Two-browser QR, replay, navigation, pairing and Unicode passed")
+    finally:
+        demo.terminate()

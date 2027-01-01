@@ -15,3 +15,6 @@ Room assignment binds device and revision. Session generation fences connections
 ## Verification after review
 
 Test field exit and stale Send against the preview and simulated agent. The controller sees only field identifiers and revisions in state reports. Use a fixed diagnostic vocabulary and no persistence in the simulation. Check synthetic markers on each observable output and repeat against actual audio, storage and logging adapters when added. Race scan claims with a deterministic clock and invalidate old generation tokens on reconnect.
+
+### Local browser milestone
+Use a loopback-only development shell with a disposable operator account, console codes and in-memory grants. Push updates on change. Test bad origin, failed authentication, logout, room mismatch and stale field. Use browser automation to decode the PNG independently, edit Unicode and verify single use. Only synthetic content. Production identity, service credentials, physical pairing, LAN access and trusted TLS remain separate gates.

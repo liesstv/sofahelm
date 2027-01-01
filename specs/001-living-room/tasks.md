@@ -25,3 +25,5 @@ US1 precedes US2. US3 reuses the US2 field contract. No deployment in this featu
 - [x] T012 [US2] Check synthetic text against simulator diagnostics, state and working-directory writes in tests/e2e/privacy/ (FR-005).
 - [ ] T013 [US2] Repeat privacy checks for microphone frames, transcripts, storage and proxy logs after speech integration (FR-005).
 - [x] T014 [US3] Test field and connection binding in internal/session/ (FR-007).
+- [x] T015 [US1] Test browser authentication, pairing and invalidation in internal/remote/ before implementing the development controller (FR-008, FR-009).
+- [x] T016 [US3] Decode QR and verify two isolated browsers in tests/browser.py (FR-010).

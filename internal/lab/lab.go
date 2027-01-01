@@ -41,6 +41,13 @@ type Lab struct {
 }
 
 func Start(ctx context.Context) *Lab {
+	l := StartUnpaired(ctx)
+	for name := range l.rooms {
+		l.Connect(name)
+	}
+	return l
+}
+func StartUnpaired(ctx context.Context) *Lab {
 	l := &Lab{ctx: ctx, rooms: map[string]*room{}}
 	var config []struct{ Room, Device string }
 	if err := json.Unmarshal(fixtures.Rooms, &config); err != nil {
@@ -54,9 +61,7 @@ func Start(ctx context.Context) *Lab {
 	l.backend = httptest.NewServer(mux)
 	upstream, _ := url.Parse(l.backend.URL)
 	l.proxy = httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(upstream))
-	for name := range l.rooms {
-		l.Connect(name)
-	}
+
 	return l
 }
 func (l *Lab) accept(w http.ResponseWriter, r *http.Request) {
@@ -213,24 +218,31 @@ func (l *Lab) ShowCode(name string) string {
 	return s.handoff.Issue(s.field(), time.Now())
 }
 func (l *Lab) Scan(actor, code string) string {
+	_, key := l.ScanFor(actor, actor, code)
+	return key
+}
+func (l *Lab) ScanFor(actor, editor, code string) (string, string) {
 	for name, s := range l.rooms {
 		s.mu.Lock()
-		key := s.handoff.Claim(code, actor, allowed(actor, name), s.field(), time.Now())
+		key := s.handoff.Claim(code, editor, allowed(actor, name), s.field(), time.Now())
 		s.mu.Unlock()
 		if key != "" {
-			return key
+			return name, key
 		}
 	}
-	return ""
+	return "", ""
 }
 func (l *Lab) Submit(actor, key, text string) string {
+	return l.SubmitFor(actor, actor, key, text)
+}
+func (l *Lab) SubmitFor(actor, editor, key, text string) string {
 	for name, s := range l.rooms {
 		if !allowed(actor, name) {
 			continue
 		}
 		s.mu.Lock()
 		f := s.field()
-		ok := s.handoff.Commit(key, actor, f, time.Now())
+		ok := s.handoff.Commit(key, editor, f, time.Now())
 		s.mu.Unlock()
 		if ok {
 			// Preserve the checked field even if Home races this submission.

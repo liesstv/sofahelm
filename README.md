@@ -35,4 +35,22 @@ node tests/preview.cjs
 
 The demo creates a temporary TLS reverse proxy and controller on loopback. Two simulated agents authenticate with disposable credentials and open outbound WebSockets. The living room goes through Photos, Home, Search, a simulated QR claim and Unicode insertion, then Home. The bedroom stays idle. The process exits after checking observed state.
 
-The app names represent simulated state. The demo uses fixed test roles, in-memory assignments and a local claim API. It has no actual QR image, phone login, camera, speech engine, media playback or HDMI output. Do not expose the lab to a network. The HTML wireframe runs separately.
+The app names represent simulated state. The demo uses fixed test roles, in-memory assignments and a local claim API. This command-line version has no QR image, phone login, camera, speech engine, media playback or HDMI output. Do not expose the lab to a network. The HTML wireframe runs separately.
+
+## Try the browser remote
+
+Run `go run ./cmd/controller` on a trusted development machine. Keep the terminal private. It prints a temporary loopback URL, login and two one-time pairing codes. Restarting creates a fresh lab.
+
+1. Open the printed URL, sign in and pair Living room within five minutes. This browser session represents the simulated TV. Pair Bedroom separately using its own code.
+2. Try Photos and Home. Choose Search, then **Type on phone**. The QR contains a one-use challenge valid for 90 seconds. The editor expires after two minutes.
+3. Use **Open editor in a new tab** on the same computer. Enter a title and send. Watch it appear on the original simulated display. Return Home to erase the field. A phone camera cannot reach a desktop loopback address.
+4. To check independent controls, open the original URL in a private browser profile and sign in. The second session can change apps and observe state. Only the pairing session can show the code and read the field. Restart the lab to reset pairing after the display session signs out or expires.
+
+The browser shell uses HTTP on 127.0.0.1 with session cookies, JSON commands and event-stream invalidations. It is a single-operator test harness with fixed rooms, no persistence or real device registration. Agent traffic uses the separate TLS proxy. Never forward this port, use sensitive text or reuse the temporary credentials. Stop with Ctrl+C.
+
+The optional browser test uses Python with Playwright, Pillow and zxing-cpp. Install the Playwright Chromium browser first. It decodes the rendered QR pixels, checks the local link and drives two isolated contexts.
+
+```sh
+go build -o /tmp/sofahelm-lab ./cmd/controller
+python3 tests/browser.py /tmp/sofahelm-lab chromium
+```
