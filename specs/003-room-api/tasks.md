@@ -2,3 +2,5 @@
 - [x] B02 Add versioned list, observation and supported control routes (R2).
 - [x] B03 Test idempotency, stale contexts, concurrency and offline refusal (R3).
 - [x] B04 Publish a matching OpenAPI document and verify browser synchronization and privacy (R4).
+- [x] B05 Exercise read-only and control Streamable HTTP sessions and reuse the existing command/receipt path (R5).
+- [x] B06 Verify separate liveness and readiness with room-restricted metrics and disconnection tests (R6).

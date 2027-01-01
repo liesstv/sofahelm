@@ -155,3 +155,52 @@ func TestGrantsFile(t *testing.T) {
 		t.Fatal("unknown room")
 	}
 }
+
+func TestMetricsScope(t *testing.T) {
+	l := lab.Start(t.Context())
+	defer l.Close()
+	token := rand.Text()
+	h, err := New(l, []Grant{{token, []string{"living"}, "read", time.Now().Add(time.Hour)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(auth bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/metrics", nil)
+		if auth {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if get(false).Code != 401 {
+		t.Fatal("public metrics")
+	}
+	if l.Send("viewer", l.Command("living", "search", "")) != "applied" {
+		t.Fatal("search")
+	}
+	c := l.Command("living", "insert", "hidden-phrase")
+	if l.Send("viewer", c) != "applied" {
+		t.Fatal("insert")
+	}
+	for i, want := range []string{"1", "0", "1"} {
+		if i == 1 {
+			l.Disconnect("living")
+		}
+		if i == 2 {
+			if err := l.Connect("living"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := get(true)
+		text := r.Body.String()
+		if r.Code != 200 || !strings.Contains(text, `sofahelm_agent_online{room="living"} `+want) {
+			t.Fatal("liveness", i)
+		}
+		for _, hidden := range []string{"bedroom", c.Text, c.ID, token, "tv-a", "search"} {
+			if strings.Contains(text, hidden) {
+				t.Fatal("data leak")
+			}
+		}
+	}
+}

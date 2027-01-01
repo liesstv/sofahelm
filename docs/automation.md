@@ -27,3 +27,15 @@ python3 scripts/remote.py http://127.0.0.1:PORT tv-a photos
 ```
 
 A read grant allows observations only. A control grant adds Home, Photos, Search and launcher navigation. Commands carry the observed controller epoch, room, assignment, connection generation and revision. Obtain a new snapshot after any stale response. A repeated request must use the original ID and identical data. Receipts are scoped to the grant for five minutes with a limit of 4096 per grant. Never automatically repeat an uncertain effect. No text, audio, arbitrary keys, executable names or URLs are accepted.
+
+## Optional MCP client access
+
+Set SOFAHELM_MCP=1 **and** configure SOFAHELM_GRANTS before startup to enable the stateless Streamable HTTP route at /mcp on the same loopback origin. Leave it disabled for ordinary browser use. The lab accepts only authenticated machine requests without a browser Origin. The example is for a local development client that supports a bearer header. No cloud service, OAuth provider or household gateway is registered.
+
+A read grant provides list_rooms and get_state. Control adds home, open_photos and open_search. For an action, use the exact room, epoch, generation and revision returned by get_state, plus a unique requestId. Reuse the ID only for the identical retry. The internal action has three seconds from receipt. The receipt store is shared with REST but uses a separate key namespace. A rejected action requires reviewing state. No tools activate a microphone or run arbitrary input.
+
+The [official SDK](https://github.com/modelcontextprotocol/go-sdk) client test runs with `go test -race -run TestMCP ./internal/api`. The browser test also sends a machine tool call through the actual lab controller and observes the TV window.
+
+## Health and metrics
+
+GET /livez checks HTTP availability. GET /readyz verifies the controller is accepting operation during its lifecycle. It remains ready when a TV is unavailable. Neither endpoint reports inventory. With a machine grant, GET /metrics returns the Prometheus sofahelm_agent_online gauge for authorized paired rooms. Unpaired rooms are omitted. No exporter, external telemetry or monitoring target is configured.

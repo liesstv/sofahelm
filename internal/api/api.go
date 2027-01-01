@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -48,6 +49,7 @@ type entry struct {
 	done    chan struct{}
 }
 type principal struct {
+	tools   http.Handler
 	grant   Grant
 	mu      sync.Mutex
 	entries map[string]*entry
@@ -137,13 +139,31 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403)
 		return
 	}
+	if r.URL.Path == "/metrics" && r.Method == "GET" {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		fmt.Fprintln(w, "# HELP sofahelm_agent_online Paired agent currently connected.")
+		fmt.Fprintln(w, "# TYPE sofahelm_agent_online gauge")
+		for _, d := range a.observations(p) {
+			v := 0
+			if d.Online {
+				v = 1
+			}
+			fmt.Fprintf(w, "sofahelm_agent_online{room=%q} %d\n", d.Room, v)
+		}
+		return
+	}
+	if r.URL.Path == "/mcp" && p.tools != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		p.tools.ServeHTTP(w, r)
+		return
+	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	if path == r.URL.Path {
 		fail(w, 404)
 		return
 	}
 	parts := strings.Split(path, "/")
-	if len(parts) == 2 && parts[0] == "commands" && r.Method == "GET" {
+	if len(parts) == 2 && parts[0] == "commands" && keyPattern.MatchString(parts[1]) && r.Method == "GET" {
 		p.mu.Lock()
 		e := p.entries[parts[1]]
 		p.mu.Unlock()
@@ -154,13 +174,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.returnResult(w, r)
 		return
 	}
-	devices := []observation{}
-	for _, room := range p.grant.Rooms {
-		st, online := a.lab.Observe(room)
-		if st.Generation != 0 {
-			devices = append(devices, observation{a.epoch, st, online, 1})
-		}
-	}
+	devices := a.observations(p)
 	if r.Method == "GET" && path == "devices" {
 		write(w, 200, devices)
 		return
@@ -232,6 +246,20 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, p *principal, d o
 		fail(w, 422)
 		return
 	}
+	e, code := a.issue(p, d, id, in)
+	if code != 0 {
+		fail(w, code)
+		return
+	}
+	e.returnResult(w, r)
+}
+
+// issue reserves one receipt before dispatch so concurrent retries join the
+// same operation. Only the MCP adapter can supply the reserved dot prefix.
+func (a *API) issue(p *principal, d observation, id string, in Input) (*entry, int) {
+	if p.grant.Permission != "control" || !time.Now().Before(p.grant.Expires) {
+		return nil, 403
+	}
 	now := time.Now()
 	p.mu.Lock()
 	for k, v := range p.entries {
@@ -242,19 +270,19 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, p *principal, d o
 	if prev := p.entries[id]; prev != nil {
 		p.mu.Unlock()
 		if prev.input != in || prev.receipt.Device != d.Device {
-			fail(w, 409)
-			return
+			return nil, 409
 		}
-		prev.returnResult(w, r)
-		return
+		return prev, 0
 	}
 	if len(p.entries) >= 4096 {
 		p.mu.Unlock()
-		fail(w, 429)
-		return
+		return nil, 429
 	}
 	e := &entry{input: in, receipt: Receipt{ID: id, Device: d.Device}, done: make(chan struct{}), until: now.Add(5 * time.Minute)}
 	p.entries[id] = e
+	if strings.HasPrefix(id, "mcp.") {
+		in.Expires = now.Add(3 * time.Second).UnixMilli()
+	}
 	p.mu.Unlock()
 	// Generate an independent internal command identifier so clients cannot
 	// interfere with another grant's idempotency namespace.
@@ -282,5 +310,16 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, p *principal, d o
 		e.code = 409
 	}
 	close(e.done)
-	e.returnResult(w, r)
+	return e, 0
+}
+
+func (a *API) observations(p *principal) []observation {
+	devices := []observation{}
+	for _, room := range p.grant.Rooms {
+		st, online := a.lab.Observe(room)
+		if st.Generation != 0 {
+			devices = append(devices, observation{a.epoch, st, online, 1})
+		}
+	}
+	return devices
 }

@@ -50,11 +50,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/api/v1/") && s.Automation != nil {
+	if (strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/mcp" || r.URL.Path == "/metrics") && s.Automation != nil {
 		s.Automation.ServeHTTP(w, r)
 		return
 	}
 	switch r.URL.Path {
+	case "/livez", "/readyz":
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(405)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if r.URL.Path == "/readyz" && !s.lab.Ready() {
+			w.WriteHeader(503)
+			return
+		}
+		_, _ = w.Write([]byte("ok\n"))
+		return
 	case "/", "/app.js", "/app.css", "/capture.js":
 		http.FileServerFS(files).ServeHTTP(w, r)
 		return

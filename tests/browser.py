@@ -18,7 +18,7 @@ token=secrets.token_urlsafe(32)
 with tempfile.NamedTemporaryFile("w") as grants:
     json.dump([dict(token=token,rooms=["living"],permission="control",expires=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(minutes=5)).isoformat())],grants)
     grants.flush()
-    demo=subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True,env={**os.environ,"SOFAHELM_GRANTS":grants.name})
+    demo=subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True,env={**os.environ,"SOFAHELM_GRANTS":grants.name,"SOFAHELM_MCP":"1"})
     try:
         url, key, living, bedroom = [demo.stdout.readline().split()[-1] for _ in range(4)]
         def call(path,payload=None):
@@ -131,11 +131,36 @@ with tempfile.NamedTemporaryFile("w") as grants:
             def cli(*args):
                 result=subprocess.check_output([sys.executable,"scripts/remote.py",url,*args],env={**os.environ,"SOFAHELM_GRANTS":grants.name})
                 return json.loads(result)
+            for path in ["/livez","/readyz","/metrics"]:
+                conn=http.client.HTTPConnection(urlsplit(url).netloc,timeout=4)
+                conn.request("GET",path,headers={"Authorization":"Bearer "+token} if path=="/metrics" else {})
+                response=conn.getresponse()
+                data=response.read()
+                conn.close()
+                assert response.status==200 and b"bedroom" not in data
+                if path=="/metrics":
+                    assert b'sofahelm_agent_online{room="living"} 1' in data
             assert [d["device"] for d in cli()]==["tv-a"]
             assert cli("tv-a","photos")["status"]=="applied"
             expect(screen.locator("#picture")).to_be_visible()
             assert cli("tv-a","home")["status"]=="applied"
             expect(screen.locator("#app")).to_have_text("Home")
+            def tool(name,args):
+                conn=http.client.HTTPConnection(urlsplit(url).netloc,timeout=4)
+                headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json, text/event-stream","MCP-Protocol-Version":"2025-11-25"}
+                conn.request("POST","/mcp",json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}}),headers)
+                response=conn.getresponse()
+                data=json.loads(response.read())
+                conn.close()
+                assert response.status==200 and not data["result"].get("isError")
+                return data["result"]["structuredContent"]
+            state=tool("get_state",{"room":"living"})
+            request={k:state[k] for k in ("epoch","room","generation","revision")}
+            request["requestId"]="photos-1"
+            assert tool("open_photos",request)["status"]=="applied"
+            expect(screen.locator("#picture")).to_be_visible()
+            screen.keyboard.press("Home")
+            expect(tv.locator("#app")).to_have_text("Home")
             browser.close()
             print("Two-browser QR, replay, navigation, pairing and Unicode passed")
     finally:

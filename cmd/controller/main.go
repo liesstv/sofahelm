@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/liesstv/sofahelm/internal/agent"
 	"github.com/liesstv/sofahelm/internal/api"
@@ -13,7 +14,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -29,7 +32,9 @@ func main() {
 		panic(err)
 	}
 	origin := "http://" + ln.Addr().String()
-	l := lab.StartUnpaired(context.Background())
+	root, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	l := lab.StartUnpaired(root)
 	defer l.Close()
 	self, err := os.Executable()
 	if err != nil {
@@ -38,11 +43,15 @@ func main() {
 	l.UseProcesses(self, "--sim-agent")
 	app := remote.New(l, origin)
 	if path := os.Getenv("SOFAHELM_GRANTS"); path != "" {
-		app.Automation, err = api.Load(l, path)
+		automation, err := api.Load(l, path)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Cannot load private automation grants")
-			return
+			os.Exit(1)
 		}
+		if os.Getenv("SOFAHELM_MCP") == "1" {
+			automation.EnableMCP()
+		}
+		app.Automation = automation
 	}
 	if model := os.Getenv("SOFAHELM_MODEL"); model != "" {
 		python := os.Getenv("SOFAHELM_PYTHON")
@@ -71,7 +80,12 @@ func main() {
 	fmt.Println("Bedroom", app.Codes["bedroom"])
 	fmt.Println("Local simulation only. Codes expire in five minutes. Keep these credentials private.")
 	server := http.Server{Handler: app, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: time.Minute}
-	if err := server.Serve(ln); err != nil {
+	server.BaseContext = func(net.Listener) context.Context { return root }
+	go func() {
+		<-root.Done()
+		_ = server.Close()
+	}()
+	if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
 }

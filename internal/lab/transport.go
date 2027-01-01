@@ -257,3 +257,6 @@ func (l *Lab) Disconnect(name string) {
 	s.mu.Unlock()
 	l.signal()
 }
+
+// Ready reports controller lifecycle only. Seats and speech may fail independently.
+func (l *Lab) Ready() bool { return l.ctx.Err() == nil }

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"github.com/liesstv/sofahelm/internal/lab"
 	"net/http"
@@ -55,4 +56,26 @@ func TestSession(t *testing.T) {
 	post(login, a.origin, 200)
 	now = now.Add(time.Hour)
 	post(request{Action: "rooms"}, a.origin, 401)
+}
+
+func TestControllerProbes(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	l := lab.Start(ctx)
+	defer l.Close()
+	a := New(l, "http://127.0.0.1:9000")
+	l.Disconnect("living")
+	for _, path := range []string{"/livez", "/readyz"} {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, httptest.NewRequest("GET", a.origin+path, nil))
+		if w.Code != 200 || w.Body.String() != "ok\n" {
+			t.Fatal(path, w.Code)
+		}
+	}
+	cancel()
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, httptest.NewRequest("GET", a.origin+"/readyz", nil))
+	if w.Code != 503 {
+		t.Fatal("ready during shutdown")
+	}
 }

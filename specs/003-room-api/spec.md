@@ -8,3 +8,7 @@ A local automation operator needs a documented way to inspect and control one pa
 - R4 Share authoritative state with browser clients. Never include field contents, credentials or photo bytes in responses. Provide versioned OpenAPI documentation.
 
 Acceptance requires denied cross-room reads and writes, view-only refusal, duplicate and expired input checks, concurrent requests, content-free state and browser updates after API activity.
+
+R5 A local agent may discover and query permitted rooms via Streamable HTTP. Control clients can request Home, Photos or Search with an explicit room, observed context and stable per-request key. A repeated request never performs a second effect. Read grants must not advertise or execute mutations. No arbitrary input tools.
+
+R6 Distinguish controller liveness, controller readiness and paired agent availability. Health probes reveal no room names. Scope metrics to permitted rooms and emit no media metadata, command IDs, session IDs, input text or credentials. A dropped room must not make the healthy controller restart.
