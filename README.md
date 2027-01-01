@@ -100,3 +100,5 @@ The CLI demo and most unit tests continue to use embedded agents. See [the recov
 The optional [room-scoped REST API](docs/automation.md) uses separate expiring machine grants and a versioned [OpenAPI contract](contracts/openapi.yaml). It is disabled by default. The example client can list paired devices and operate Photos, Search, Home and directional navigation without receiving private field text.
 
 [Optional MCP and health checks](docs/automation.md#optional-mcp-client-access) are included in the same local binary. The MCP adapter uses the official Go SDK. Explicitly opt in to machine access. No existing client configuration is changed.
+
+CI runs the browser integration suite on desktop Chromium and WebKit in disposable hosted environments with hash-locked Python dependencies. It uses synthetic photos, temporary grants, and no real speech or credentials. These tests do not establish physical phone or TV compatibility.
