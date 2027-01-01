@@ -94,8 +94,7 @@ form p{display:none}
 #unlock::backdrop{background:#061017c9}
 #unlock button,#setup button{margin:5px 0}
 #allow,#enroll{background:var(--mint);color:#0b1922}
-section button:nth-child(7){--tone:#ffa088;display:flex;align-items:center;justify-content:center;grid-column:1/-1;padding:7px}
-section button:nth-child(7) svg{width:24px}
+section button:nth-child(7){--tone:#ffa088}
 #welcome,#kidsPanel{color:white;background:#102530;border:1px solid #37616b;border-radius:24px;width:min(90vw,400px);padding:22px}
 #welcome::backdrop,#kidsPanel::backdrop{background:#061017f7}
 #welcome button,#kidsPanel button{width:100%;margin:5px 0}
@@ -185,10 +184,9 @@ section button:nth-child(7) svg{width:24px}
 </div>
 <div class="line" id="volume"><button data-key="VolumeDown">Volume −</button><button data-key="Mute">Mute</button><button data-key="VolumeUp">Volume +</button></div>
 <main><section></section>
-<button id="cameraOverview" hidden>All cameras</button>
 <details id="cameraPanel" hidden><summary>Security cameras</summary>
 <p id="cameraNote" role="status">Choose a camera to show on TV.</p>
-<div id="cameraList" class="line" style="flex-wrap:wrap"></div>
+<div id="cameraList" class="line"><button id="cameraOverview">All cameras</button></div>
 <button id="stopCamera">Dismiss camera</button></details><button id="surf" hidden>Channel surf · Pick for me</button>
 <details id="logins" hidden><summary>Sign-in accounts</summary>
 <p>Choose an email to continue automatically. Leave it blank to type on your phone. Approve passkeys on your device.</p>
@@ -379,7 +377,7 @@ function approval(data,app){
   el('logins').open=false
   for(const source of ['Amazon','Zitadel'])el('email'+source).value=''
  }
- el('cameraOverview').hidden=el('cameraPanel').hidden=!member
+ el('cameraPanel').hidden=!member
  el('surf').hidden=!enrolled
  if(!savingApps)applyApps(data.hidden||[])
  who.textContent=member||'Guest'
@@ -537,22 +535,19 @@ async function cameraAction(name){
    note.textContent=name?name+' on TV · closes after 5 minutes':'Camera dismissed'
    return
   }
-  const list=el('cameraList')
-  list.replaceChildren()
-  for(const camera of await r.json()){
+  const list=el('cameraList'),overview=el('cameraOverview'),names=await r.json()
+  list.replaceChildren(overview)
+  for(const camera of names){
    const b=document.createElement('button')
    b.textContent=camera
    b.onclick=()=>cameraAction(camera)
-   list.append(b)
+   list.insertBefore(b,overview)
   }
-  if(note.textContent.includes('on TV'))return
-  note.textContent=list.children.length?'Choose a camera to show on TV.':'Waiting for cameras…'
+  if(note.textContent!=='Connecting…')return
+  note.textContent=names.length?'Choose a camera to show on TV.':'Waiting for cameras…'
  }catch{note.textContent='Camera service unavailable. Reopen to retry.'}
 }
-el('cameraOverview').onclick=()=>{
- el('cameraPanel').open=true
- cameraAction('All cameras')
-}
+el('cameraOverview').onclick=()=>cameraAction('All cameras')
 el('cameraPanel').ontoggle=()=>{if(el('cameraPanel').open)cameraAction()}
 el('stopCamera').onclick=()=>cameraAction('')
 async function surf(direction){

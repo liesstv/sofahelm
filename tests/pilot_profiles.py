@@ -21,7 +21,7 @@ with sync_playwright() as pw:
                 if action == "AmazonMusic":
                     return route.fulfill(status=204,headers={"X-SofaHelm-Entry":"manual"})
                 if action == "Cameras":
-                    return route.fulfill(json=["Bell","Yard"])
+                    return route.fulfill(json=["Bell","Yard","Side","Gate","Drive"])
                 if action == "Albums":
                     return route.fulfill(json={"albums": {"a"*32: {"name":"Autumn", "artist":"Sample"}}})
                 if action == "KidsCatalog":
@@ -50,7 +50,13 @@ with sync_playwright() as pw:
         assert p.get_by_role("button", name="Music",exact=True).is_visible()
         assert p.get_by_role("button", name="Prime Video",exact=True).is_visible()
         assert p.get_by_role("button", name="Nebula",exact=True).is_visible()
+        assert p.evaluate("""() => {const tiles=document.querySelectorAll("main section button");return tiles[6].offsetWidth===tiles[7].offsetWidth && tiles[6].offsetTop===tiles[7].offsetTop}""")
         if name:
+            assert not p.is_visible("#cameraOverview")
+            p.click("#cameraPanel summary")
+            p.wait_for_function("document.querySelectorAll('#cameraList button').length===6")
+            assert p.evaluate("document.querySelector('#cameraList').lastElementChild.id")=="cameraOverview"
+            assert p.locator("#cameraList button").count()==6
             with p.expect_request(lambda r: r.url.endswith("/control") and r.post_data_json["action"]=="ShowCamera") as req:
                 p.click("#cameraOverview")
             assert req.value.post_data_json["text"]=="All cameras"
