@@ -1,0 +1,26 @@
+# Feature specification · Control one physical television
+
+**Status** Draft · **Feature** 001-living-room · **Created** 2026-12-31
+
+## User scenarios and testing
+
+### US1 · See the result on the selected TV (P1)
+Given two registered rooms, when an authorized viewer opens Photos in one, only that display shows the sample image. The phone reports success after visibility is observed. Home restores the focused launcher tile. Disconnect the server and repeat Home with a physical remote.
+
+### US2 · Dictate into search (P1)
+Given a focused search field, when the viewer dictates a Spanish title and corrects it, the TV changes only on Send. Cancel or a changed target leaves both TVs untouched.
+
+### US3 · Scan to type (P2)
+Given a supported TV field, when the viewer chooses Type on phone and scans the code, the authorized phone opens that field directly. Type or use keyboard dictation, review, then Send. A second scan, expired code, unauthorized user or field change cannot insert anything.
+
+## Requirements
+
+- FR-001 Bind input to one authorized room and active device. Never replay disconnected input.
+- FR-002 Report observed state and preserve offline local control.
+- FR-003 Support editable English and Spanish dictation with explicit recording, cancel and commit.
+- FR-004 Offer ephemeral QR entry for non-sensitive fields with native keyboard and self-hosted dictation choices. Identify privacy differences.
+- FR-005 Exclude typed and spoken content from logs and persistent storage.
+
+## Success criteria
+
+Ten consecutive photo/Home cycles succeed on a physical TV. In 100 mixed commands there are zero duplicate or wrong-room effects. Both languages preserve edited Unicode exactly. Two simultaneous scans yield at most one editor. Every expired or stale submission is rejected.

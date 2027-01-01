@@ -1,0 +1,10 @@
+.env*
+!.env.example
+*.key
+*.pem
+*.sqlite*
+private/
+.local/
+.codex/
+node_modules/
+dist/

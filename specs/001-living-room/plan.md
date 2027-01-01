@@ -1,0 +1,13 @@
+# Implementation plan · 001
+
+## Constitution check
+Local Home and offline simulation cover I. Room and field leases cover II. Capture cancellation, redaction and no automatic speaker changes cover III. Write tests before each story for IV. Use synthetic rooms and capability fixtures for V. No exceptions.
+
+## Sequence
+1. ADR 0001–0002 · Go controller and simulator behind TLS, then physical seat. Separate observed app state from command acceptance.
+2. ADR 0003 · Attach a fake speech worker before CPU inference. Measure Pause latency under load.
+3. ADR 0005 · Add phone handoff to the same text insertion contract. Follow the [QR flow](../../docs/Design.md#scan-to-type).
+4. ADR 0004 · Quiet audio is a separate hardware release gate. No bedroom playback in this slice.
+
+## Data and contract
+Room assignment binds device and revision. Session generation fences connections. Command ID deduplicates effects. Edit leases identify one subject and field and expire on context change. Use the [protocol examples](../../docs/Design.md#command-and-state-contract). Test via two simulated rooms before separately authorized physical trials.
