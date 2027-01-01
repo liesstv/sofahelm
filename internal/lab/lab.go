@@ -162,6 +162,7 @@ func (l *Lab) Send(actor string, c control.Command) (status string) {
 				if c.Op == "insert" {
 					s.text = c.Text
 				}
+				l.signal()
 				return "applied"
 			}
 		case "invalid", "expired", "duplicate", "unsupported", "stale":
@@ -248,4 +249,12 @@ func (l *Lab) Editing(name, actor, key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.handoff.Active(key, actor, s.field(), time.Now())
+}
+
+func (l *Lab) Known(room string) bool { return l.rooms[room] != nil }
+func (l *Lab) Observe(room string) (control.State, bool) {
+	s := l.rooms[room]
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state, s.conn != nil
 }

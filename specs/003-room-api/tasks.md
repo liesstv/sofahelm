@@ -1,0 +1,4 @@
+- [x] B01 Test hidden rooms, expired and insufficient grants before implementation (R1).
+- [x] B02 Add versioned list, observation and supported control routes (R2).
+- [x] B03 Test idempotency, stale contexts, concurrency and offline refusal (R3).
+- [x] B04 Publish a matching OpenAPI document and verify browser synchronization and privacy (R4).

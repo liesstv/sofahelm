@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/liesstv/sofahelm/internal/agent"
+	"github.com/liesstv/sofahelm/internal/api"
 	"github.com/liesstv/sofahelm/internal/lab"
 	"github.com/liesstv/sofahelm/internal/remote"
 	"net"
@@ -36,6 +37,13 @@ func main() {
 	}
 	l.UseProcesses(self, "--sim-agent")
 	app := remote.New(l, origin)
+	if path := os.Getenv("SOFAHELM_GRANTS"); path != "" {
+		app.Automation, err = api.Load(l, path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Cannot load private automation grants")
+			return
+		}
+	}
 	if model := os.Getenv("SOFAHELM_MODEL"); model != "" {
 		python := os.Getenv("SOFAHELM_PYTHON")
 		if python == "" {

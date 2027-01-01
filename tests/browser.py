@@ -1,14 +1,35 @@
 """Run from the repository root against a freshly built local demo binary."""
 import io
+import datetime
+import http.client
+import json
+import os
+import secrets
+import tempfile
+import time
+from urllib.parse import urlsplit
 import subprocess
 import sys
 from PIL import Image
 import zxingcpp
 from playwright.sync_api import sync_playwright, expect
 
-with subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True) as demo:
+token=secrets.token_urlsafe(32)
+with tempfile.NamedTemporaryFile("w") as grants:
+    json.dump([dict(token=token,rooms=["living"],permission="control",expires=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(minutes=5)).isoformat())],grants)
+    grants.flush()
+    demo=subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True,env={**os.environ,"SOFAHELM_GRANTS":grants.name})
     try:
         url, key, living, bedroom = [demo.stdout.readline().split()[-1] for _ in range(4)]
+        def call(path,payload=None):
+            conn=http.client.HTTPConnection(urlsplit(url).netloc,timeout=4)
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Idempotency-Key":"from-browser-test"}
+            conn.request("GET" if payload is None else "POST","/api/v1/"+path,None if payload is None else json.dumps(payload),headers)
+            response=conn.getresponse()
+            assert response.status==200,response.status
+            result=json.loads(response.read())
+            conn.close()
+            return result
         with sync_playwright() as p:
             browser = getattr(p,sys.argv[2] if len(sys.argv)>2 else 'chromium').launch()
             tv = browser.new_page()
@@ -73,6 +94,8 @@ with subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True) as demo:
             phone.click("#send")
             expect(tv.locator("#display")).to_have_text("La reina de las lágrimas")
             expect(screen.locator("#display")).to_have_text("La reina de las lágrimas")
+            observed=call("devices/tv-a/state")
+            assert observed["app"]=="search" and "reina" not in json.dumps(observed)
             phone.goto(url+"/?again")
             phone.goto(link)
             expect(phone.locator("#notice")).to_contain_text("expired")
@@ -80,7 +103,12 @@ with subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True) as demo:
             phone.goto(url+"/?new")
             scan()
             expect(phone.locator("#entry")).to_be_visible()
-            tv.click("#home")
+            state=call("devices/tv-a/state")
+            action={k:state[k] for k in ("epoch","room","generation","assignment","revision")}
+            action.update(op="home",expires=int(time.time()*1000)+2000)
+            assert call("devices/tv-a/commands",action)["status"]=="applied"
+            assert call("commands/from-browser-test")["status"]=="applied"
+            expect(screen.locator("#app")).to_have_text("Home")
             expect(phone.locator("#entry")).not_to_be_visible()
             expect(tv.locator("#display")).to_be_empty()
             tv.select_option("#room","bedroom")
@@ -100,7 +128,16 @@ with subprocess.Popen([sys.argv[1]],stdout=subprocess.PIPE,text=True) as demo:
             expect(screen.locator("#picture")).to_be_hidden()
             screen.click("#sync")
             expect(tv.locator("#app")).to_have_text("Home")
+            def cli(*args):
+                result=subprocess.check_output([sys.executable,"scripts/remote.py",url,*args],env={**os.environ,"SOFAHELM_GRANTS":grants.name})
+                return json.loads(result)
+            assert [d["device"] for d in cli()]==["tv-a"]
+            assert cli("tv-a","photos")["status"]=="applied"
+            expect(screen.locator("#picture")).to_be_visible()
+            assert cli("tv-a","home")["status"]=="applied"
+            expect(screen.locator("#app")).to_have_text("Home")
             browser.close()
             print("Two-browser QR, replay, navigation, pairing and Unicode passed")
     finally:
         demo.terminate()
+        demo.wait(timeout=5)

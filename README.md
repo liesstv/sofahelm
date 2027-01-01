@@ -94,3 +94,7 @@ The browser lab starts one isolated child process per paired TV. A private pipe 
 The test proxy sends through the controller, which pings every 25 seconds and gives each agent 10 seconds to reply. Lost transport invalidates text leases and makes state unavailable. Reconnect uses exponential backoff with jitter capped at 30 seconds. Each successful handshake advances the connection generation. The agent reports its foreground app and clears old field text. If the process itself crashes, its replacement starts at Home. A lost acknowledgment reports unknown, never an automatic retry.
 
 The CLI demo and most unit tests continue to use embedded agents. See [the recovery spec](specs/002-agent-recovery/spec.md) and [process decision](docs/adr/0007-agent-recovery.md). Run `go test -race ./internal/lab` to exercise process replacement, connection loss, duplicate connections, wrong identities, missed pongs and uncertain delivery.
+
+## Local automation
+
+The optional [room-scoped REST API](docs/automation.md) uses separate expiring machine grants and a versioned [OpenAPI contract](contracts/openapi.yaml). It is disabled by default. The example client can list paired devices and operate Photos, Search, Home and directional navigation without receiving private field text.

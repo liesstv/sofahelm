@@ -9,3 +9,5 @@ Next separate production routing from the lab. Implement real enrollment and sco
 Local multi-photo rotation and offline Home were exercised under Chromium's offline emulation. Confirm on the physical compositor when hardware work is authorized. No automated wake or background photo activation.
 
 Feature 002 separates the simulated agents into supervised child processes in the browser lab. A controller-assigned connection generation fences stale results and edits. Race-tested process restart, unanswered heartbeat, identity mismatch, disconnect after apply, snapshot recovery and cross-room independence. The simulation still lacks persistent device identities, production routing, a native graphical session and physical validation. Browser pairing requires a new code after controller restart.
+
+Feature 003 adds optional loopback REST under /api/v1. Read docs/automation.md for owner-only grants, private receipts and the example CLI. Browser tests now use a temporary living-only grant to close Search from the API and verify the editor is invalidated. Do not expose the lab. Production still requires managed grant rotation and TLS.

@@ -1,0 +1,174 @@
+openapi: 3.1.0
+info:
+  title: SofaHelm local automation
+  version: 1.0.0
+  description: Optional loopback simulation. Requests from browser origins are rejected.
+servers:
+  - url: /api/v1
+security:
+  - machine: []
+paths:
+  /rooms:
+    get:
+      operationId: listRooms
+      responses:
+        '200':
+          description: Authorized paired rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Room'}
+        default: {$ref: '#/components/responses/Error'}
+  /devices:
+    get:
+      operationId: listDevices
+      responses:
+        '200':
+          description: Current snapshots or last known offline snapshots
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/State'}
+        default: {$ref: '#/components/responses/Error'}
+  /devices/{device}/state:
+    parameters:
+      - {$ref: '#/components/parameters/Device'}
+    get:
+      operationId: getState
+      responses:
+        '200':
+          description: Last observed state. Use only when online.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/State'}
+        default: {$ref: '#/components/responses/Error'}
+  /devices/{device}/capabilities:
+    parameters:
+      - {$ref: '#/components/parameters/Device'}
+    get:
+      operationId: getCapabilities
+      responses:
+        '200':
+          description: Supported operations. Execution requires a control grant.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Operation'}
+        default: {$ref: '#/components/responses/Error'}
+  /devices/{device}/commands:
+    parameters:
+      - {$ref: '#/components/parameters/Device'}
+    post:
+      operationId: executeCommand
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {$ref: '#/components/schemas/Key'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Command'}
+      responses:
+        '200': {$ref: '#/components/responses/Receipt'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Receipt'}
+        default: {$ref: '#/components/responses/Error'}
+  /commands/{id}:
+    get:
+      operationId: getReceipt
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Key'}
+      responses:
+        '200': {$ref: '#/components/responses/Receipt'}
+        '409': {$ref: '#/components/responses/Receipt'}
+        '429': {$ref: '#/components/responses/Receipt'}
+        '503': {$ref: '#/components/responses/Receipt'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    machine: {type: http, scheme: bearer}
+  parameters:
+    Device:
+      name: device
+      in: path
+      required: true
+      schema: {type: string}
+  schemas:
+    Key: {type: string, pattern: '^[A-Za-z0-9_-]{1,80}$'}
+    Operation: {type: string, enum: [home, photos, search, left, right, select]}
+    Room:
+      type: object
+      required: [room, device]
+      properties:
+        room: {type: string}
+        device: {type: string}
+    Context:
+      type: object
+      required: [epoch, room, generation, revision, assignment]
+      properties:
+        epoch: {type: string, description: Changes on controller restart}
+        room: {type: string}
+        generation: {type: integer, minimum: 1}
+        revision: {type: integer, minimum: 0}
+        assignment: {type: integer, const: 1}
+    State:
+      allOf:
+        - {$ref: '#/components/schemas/Room'}
+        - {$ref: '#/components/schemas/Context'}
+        - type: object
+          required: [online, app, focus]
+          properties:
+            online: {type: boolean}
+            app: {type: string, enum: [home, photos, search]}
+            focus: {type: integer, enum: [0, 1]}
+    Command:
+      unevaluatedProperties: false
+      allOf:
+        - {$ref: '#/components/schemas/Context'}
+        - type: object
+          required: [op, expires]
+          properties:
+            op: {$ref: '#/components/schemas/Operation'}
+            expires:
+              type: integer
+              description: Unix milliseconds. At most 750 ms ahead for left, right or select and 4000 ms for other operations.
+    Receipt:
+      type: object
+      required: [device, id, status]
+      properties:
+        device: {type: string}
+        id: {$ref: '#/components/schemas/Key'}
+        status: {type: string, enum: [applied, busy, unknown, offline, expired, invalid, duplicate, unsupported, stale]}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+  responses:
+    Error:
+      description: Invalid request, missing grant, unsupported operation or unavailable resource
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Receipt:
+      description: Grant-private result retained for five minutes. Unknown means re-read state before deciding what to do.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Receipt'}
+    Conflict:
+      description: Context conflict, changed payload, busy agent or full idempotency window
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {$ref: '#/components/schemas/Receipt'}
+              - {$ref: '#/components/schemas/Error'}

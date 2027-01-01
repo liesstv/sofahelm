@@ -9,6 +9,7 @@ import (
 	"github.com/liesstv/sofahelm/internal/lab"
 	"github.com/skip2/go-qrcode"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,6 +23,7 @@ type request struct {
 	Expires                 int64
 }
 type Server struct {
+	Automation       http.Handler
 	Transcribe       Recognizer
 	processor        chan struct{}
 	mu               sync.Mutex
@@ -46,6 +48,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 	if "http://"+r.Host != s.origin {
 		w.WriteHeader(403)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/") && s.Automation != nil {
+		s.Automation.ServeHTTP(w, r)
 		return
 	}
 	switch r.URL.Path {
@@ -108,10 +114,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "rooms":
 		states := map[string]any{}
 		for room := range s.displays {
+			st, online := s.lab.Observe(room)
 			states[room] = struct {
 				control.State
 				Online bool `json:"online"`
-			}{s.lab.State(room), s.lab.Online(room)}
+			}{st, online}
 		}
 		out(states)
 		return
