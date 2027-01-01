@@ -32,6 +32,7 @@ sofahelm_sites:
   Jellyfin: https://media.example.invalid
   Photos: https://photos.example.invalid
   Watch: https://watch.example.invalid
+  Games: https://games.example.invalid
 ```
 
 Restart the graphical user service after updates. The endpoint initiates /agent over WSS and retries after outages. Scan the launcher QR to open the mobile remote. The fragment is consumed once and expires within two minutes. Anyone who can see the code can pair. Up to eight sessions last eight hours each. Restarting the hub revokes them. The unpaired URL alone grants no control. For a lost device credential replace the key on both sides and restart both services.
@@ -93,3 +94,13 @@ The optional controller-only file `/etc/sofahelm-frame-write.key` must contain a
 Tap either 10-second button to skip. Hold for 450 ms or tap Scrub to fetch the managed browser's media position. Drag to a time, then tap Seek. The controller rejects a changed track. Netflix, Jellyfin, Viki and Watch depend on the browser exposing a seekable MPRIS session. Live streams, ads or restricted players may lack a duration or disable seeking. Netflix also accepts arrow-key skips while its player is open.
 
 Viki's English video-quality status message is closed only on its video page. Display protection and resolution limits remain in effect.
+
+### Games
+
+Configure Games as an HTTPS site in the private inventory. Open Games, then choose **Play here** to use the host phone. **Invite player** shows a single-use TV QR that is valid for 90 seconds. Repeat for each guest. A guest can send gamepad input only for this Games session. The phone bridge supports four simultaneous slots. The browser and game determine player order and controller limits. Press a face button to let the browser detect each pad.
+
+For USB, plug in a controller and tap **Controllers → Refresh**. For Bluetooth, put one gamepad in pairing mode, tap **Scan Bluetooth**, select the matching device and repeat. The picker filters for gamepad or joystick devices. Pairing methods requiring a PIN may need the desktop.
+
+The bridge accepts a fixed button mask via a TV-group-only local socket. It emits gamepad events and releases buttons after 800 ms without input. A disconnected pad is removed after five seconds. Device access stays in the system service. The browser and launcher cannot write to /dev/uinput directly.
+
+Run `python3 tests/pilot_gamepad.py` from the repository root with Playwright Chromium installed for the phone layout and guest tests.

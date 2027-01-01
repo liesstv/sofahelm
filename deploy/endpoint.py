@@ -24,6 +24,7 @@ from gi.repository import Atspi, Gtk, GLib, Gdk, GdkPixbuf, Gio
 
 from frame import Frame
 import recent
+import controllers
 import re
 from urllib.parse import urlsplit
 
@@ -37,7 +38,11 @@ if sites:
     actions[2:2] = ["Jellyfin", "Photos"]
 if "Watch" in sites:
     actions.insert(4, "Watch")
-columns = 3 if len(actions) == 9 else 2
+if "Games" in sites:
+    actions.insert(5,"Games")
+columns = 3 if len(actions)>=9 else 2
+game_room = None
+invite_window = None
 player = False
 port = 18746
 
@@ -55,7 +60,12 @@ profile_mode = False
 
 
 def stop_player():
-    global player
+    global player,game_room
+    if game_room:
+        game_room = None
+        dismiss_invite()
+        for slot in range(4):
+            controllers.emit(slot,None)
     if player:
         subprocess.run(["systemctl", "--user", "stop", "sofahelm-player.service"],
                        timeout=10, stderr=subprocess.DEVNULL)
@@ -694,7 +704,7 @@ def jelly_poll(generation, attempts, search=False, resume="", finish=None):
 
 
 def dispatch(name, text="", route="", finish=None, resume=""):
-    global current_app, current_origin, last_media
+    global current_app, current_origin, last_media, game_room
     card_cache.clear()
     global player, profile_mode, netflix, command_number, watch
     command_number += 1
@@ -706,7 +716,7 @@ def dispatch(name, text="", route="", finish=None, resume=""):
             frame.index = -1
         show_home(name != "Launcher")
         window.present()
-    elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
+    elif name in ("Games", "Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
         name = name.removeprefix("Switch")
         url = {"Netflix": "https://www.netflix.com/browse", "Viki": "https://www.viki.com/", **sites}.get(name)
         search_choices.clear()
@@ -745,6 +755,8 @@ def dispatch(name, text="", route="", finish=None, resume=""):
                         "--description=SofaHelm browser", "--property=KillMode=mixed", "--property=TimeoutStopSec=8", "--property=StandardOutput=null",
                         "--property=StandardError=null", *properties, *browser], check=True, timeout=4)
         player = True
+        if name == "Games":
+            game_room = secrets.token_hex(12)
         if name in ("Jellyfin", "JellyfinSearch"):
             GLib.timeout_add(1500, jelly_poll, command_number, 15, name == "JellyfinSearch", resume, finish)
         if name == "Photos":
@@ -822,18 +834,44 @@ def set_absent(value):
     return False
 
 
-def show_code(code):
-    if not code:
-        frame.qr.clear()
-        picture.clear()
-        caption.set_text("Connecting to room controller…")
-        return False
+def dismiss_invite(expected=None):
+    global invite_window
+    if invite_window and (expected is None or expected is invite_window):
+        invite_window.destroy()
+        invite_window=None
+    return False
+
+
+def show_invite(code):
+    global invite_window
+    dismiss_invite()
+    invite_window=Gtk.Window(application=window.get_application(),decorated=False,title="Join game",resizable=False)
+    box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_top=25,margin_bottom=25,margin_start=34,margin_end=34)
+    box.append(Gtk.Label(label="Scan to join the game"))
+    box.append(Gtk.Image(paintable=code_texture(code),pixel_size=380))
+    box.append(Gtk.Label(label="One player  ·  90 seconds"))
+    invite_window.set_child(box)
+    invite_window.present()
+    GLib.timeout_add_seconds(90,dismiss_invite,invite_window)
+
+
+def code_texture(code):
     raw = subprocess.check_output(["qrencode", "-s", "7", "-o", "-"],
                                   input=(sites["Hub"] + "/#" + code).encode())
     loader = GdkPixbuf.PixbufLoader.new_with_type("png")
     loader.write(raw)
     loader.close()
     texture = Gdk.Texture.new_for_pixbuf(loader.get_pixbuf())
+    return texture
+
+
+def show_code(code):
+    if not code:
+        frame.qr.clear()
+        picture.clear()
+        caption.set_text("Connecting to room controller…")
+        return False
+    texture = code_texture(code)
     picture.set_from_paintable(texture)
     frame.qr.set_from_paintable(texture)
     caption.set_text("Scan to control this TV or search by phone")
@@ -852,6 +890,10 @@ async def run_agent():
                     delay = 1
                     async for msg in ws:
                         data = msg.json()
+                        if "game" in data:
+                            if game_room and data["game"]==game_room:
+                                controllers.emit(data["slot"],data["mask"])
+                            continue
                         if "qr" in data or "missing" in data:
                             if "qr" in data:
                                 GLib.idle_add(show_code, data["qr"])
@@ -868,6 +910,19 @@ async def run_agent():
                             try:
                                 action = event["action"]
                                 text = event.get("text", "")
+                                if action in ("Pads","PairPad","ScanPads"):
+                                    ok=controllers.inventory(action,text)
+                                    return False
+                                if action in ("InvitePlayer","GameRoom"):
+                                    if game_room and player:
+                                        if action=="InvitePlayer":
+                                            show_invite(text)
+                                        ok=game_room
+                                    return False
+                                if action=="DismissInvite":
+                                    dismiss_invite()
+                                    ok=True
+                                    return False
                                 if action == "FrameTarget":
                                     ok = frame.target()
                                     return False
@@ -937,7 +992,7 @@ def activate(app):
     box.append(grid)
     for index, name in enumerate(actions):
         button = Gtk.Button(label={"Photos": "Immich", "VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
-        button.set_size_request(310 if columns == 3 else 364, 154 if index < 6 else 112)
+        button.set_size_request(310 if columns == 3 else 364, 144 if index < 6 else 104)
         button.connect("clicked", lambda _, n=name: dispatch(n))
         button.add_css_class("tile-" + name)
         buttons.append(button)
@@ -993,6 +1048,7 @@ def activate(app):
         .tile-Viki {background: #19374f;}
         .tile-Jellyfin {background: #34294f;}
         .tile-Watch {background: #194044;}
+        .tile-Games {background: #38325f;}
         .tile-Photos {background: #46332c;}
         .tile-Mute, .tile-VolumeDown, .tile-VolumeUp {background: #152632;}
         .tile-Mute label, .tile-VolumeDown label, .tile-VolumeUp label {font-size: 29px;}
@@ -1011,6 +1067,9 @@ subprocess.run(["gdbus", "call", "--session", "--dest", "org.a11y.Bus", "--objec
 Atspi.init()
 for schema, key, value in [
     ("desktop.session", "idle-delay", "0"),
+    ("software", "download-updates-notify", "false"),
+    ("desktop.notifications.application:/org/gnome/desktop/notifications/application/org-gnome-software/", "show-banners", "false"),
+    ("desktop.notifications.application:/org/gnome/desktop/notifications/application/org-gnome-software/", "enable", "false"),
     ("settings-daemon.plugins.power", "sleep-inactive-ac-type", "nothing"),
     ("desktop.screensaver", "lock-enabled", "false"),
 ]:

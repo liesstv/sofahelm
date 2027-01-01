@@ -62,6 +62,31 @@
           HandleLidSwitchDocked=ignore
           HandleLidSwitchExternalPower=ignore
           HandleLidSwitch=suspend
+    - name: Install controller support for Games
+      when: sofahelm_sites.Games is defined
+      block:
+        - name: Install Linux gamepad bindings
+          ansible.builtin.dnf:
+            name: python3-evdev
+            state: present
+        - name: Install the fixed gamepad bridge
+          ansible.builtin.copy:
+            src: gamepad.py
+            dest: /usr/local/lib/sofahelm/gamepad.py
+            mode: '0644'
+          register: gamepad_code
+        - name: Install the restricted gamepad unit
+          ansible.builtin.copy:
+            src: sofahelm-pads.service
+            dest: /etc/systemd/system/sofahelm-pads.service
+            mode: '0644'
+          register: gamepad_unit
+        - name: Enable gamepad input
+          ansible.builtin.systemd_service:
+            name: sofahelm-pads
+            daemon_reload: true
+            state: "{{ 'restarted' if gamepad_code.changed or gamepad_unit.changed else 'started' }}"
+            enabled: true
     - name: Configure the enrolled room
       ansible.builtin.copy:
         content: "{{ sofahelm_sites | to_json }}"
@@ -73,6 +98,11 @@
         src: immich_notice.py
         dest: /usr/local/lib/sofahelm/immich_notice.py
         mode: '0644'
+    - name: Install controller discovery
+      ansible.builtin.copy:
+        src: controllers.py
+        dest: /usr/local/lib/sofahelm/controllers.py
+        mode: "0644"
     - name: Install room history
       ansible.builtin.copy:
         src: recent.py

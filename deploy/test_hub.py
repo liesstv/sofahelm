@@ -9,7 +9,9 @@ with patch("pathlib.Path.read_text", return_value="x" * 64):
 
 class TestHub(AioHTTPTestCase):
     async def get_application(self):
-        return hub.app
+        app = hub.web.Application()
+        app.add_routes(hub.routes)
+        return app
 
     async def test_room(self):
         self.assertEqual((await self.client.get("/frame")).status, 403)
@@ -132,3 +134,60 @@ class TestFrameActions(unittest.IsolatedAsyncioTestCase):
                 await photos.update_frame(asset, action)
                 client.put.assert_called_with("https://room.invalid/api/assets/"+asset,
                                                headers={"x-api-key":"write"}, json=fields, allow_redirects=False)
+
+
+class TestGuest(AioHTTPTestCase):
+    async def get_application(self):
+        app = hub.web.Application()
+        app.add_routes(hub.routes)
+        return app
+
+    async def test_gamepad_only(self):
+        import asyncio
+
+        def auth(key):
+            return {"Authorization": "Bearer "+key}
+
+        ws = await self.client.ws_connect("/agent", headers=auth(hub.secret))
+        qr = (await ws.receive_json())["qr"]
+        claim = await self.client.post("/pair", headers=auth(qr))
+        owner = (await claim.json())["key"]
+        await ws.receive_json()
+
+        async def answer(action, value):
+            event = await ws.receive_json(timeout=3)
+            self.assertEqual(event["action"], action)
+            await ws.send_json(dict(id=event["id"], ok=value))
+            return event
+
+        start = asyncio.create_task(self.client.post("/control", headers=auth(owner), json={"action":"InvitePlayer"}))
+        code = (await answer("InvitePlayer", "room1"))["text"]
+        self.assertEqual((await start).status, 204)
+        self.assertEqual((await self.client.post("/pair", headers=auth(code))).status, 403)
+        join = asyncio.create_task(self.client.post("/join",headers=auth(code)))
+        await answer("GameRoom", "room1")
+        await answer("DismissInvite", True)
+        guest = (await (await join).json())["key"]
+        self.assertEqual((await self.client.post("/join", headers=auth(code))).status, 403)
+        for action in ("Home","Recent","InvitePlayer","PrepareArchive","PairPad"):
+            reply=await self.client.post("/control",headers=auth(guest),json=dict(action=action))
+            self.assertEqual(reply.status,403)
+        clients=[]
+        for index,key in enumerate((owner,guest)):
+            pad=await self.client.ws_connect("/gamepad")
+            await pad.send_str(key)
+            await answer("GameRoom","room1")
+            self.assertEqual((await pad.receive_json(timeout=3))["slot"],index+1)
+            self.assertEqual((await ws.receive_json(timeout=3))["mask"],0)
+            await pad.send_str("1025")
+            self.assertEqual(await ws.receive_json(timeout=3),dict(game="room1",slot=index,mask=1025))
+            clients.append(pad)
+        for pad in clients:
+            await pad.close()
+            self.assertIsNone((await ws.receive_json(timeout=3))["mask"])
+        pad=await self.client.ws_connect("/gamepad")
+        await pad.send_str(guest)
+        await answer("GameRoom","another")
+        self.assertIn("error",await pad.receive_json(timeout=3))
+        await pad.close()
+        await ws.close()

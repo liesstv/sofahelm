@@ -137,6 +137,87 @@ async def pair(request):
     return web.json_response({"key": key}, headers={"Cache-Control": "no-store"})
 
 
+invite = None
+seats = {}
+guests = {}
+
+
+async def game_invite():
+    global invite
+    code = "play-" + secrets.token_urlsafe(24)
+    room = await agent_request("InvitePlayer", code)
+    if not isinstance(room, str):
+        raise web.HTTPConflict()
+    invite = (code, room, time.monotonic()+90)
+    return web.Response(status=204)
+
+
+@routes.post("/join")
+async def join_game(request):
+    global invite
+    if not invite or invite[2] <= time.monotonic() or not auth(request,invite[0]):
+        raise web.HTTPForbidden()
+    _,room,_ = invite
+    invite = None
+    if await agent_request("GameRoom") != room:
+        raise web.HTTPConflict()
+    await agent_request("DismissInvite")
+    token=secrets.token_urlsafe(32)
+    while len(guests)>=16:
+        guests.pop(next(iter(guests)))
+    guests[session_id(token)] = (room,time.monotonic()+4*3600)
+    return web.json_response({"key":token},headers={"Cache-Control":"no-store"})
+
+
+@routes.get("/gamepad")
+async def gamepad(request):
+    ws = web.WebSocketResponse(max_msg_size=256,heartbeat=12)
+    await ws.prepare(request)
+    slot=None
+    room=None
+    agent=socket
+    try:
+        token=await ws.receive_str(timeout=5)
+        sid=session_id(token)
+        permitted,expiry=guests.get(sid,(None,sessions.get(sid,0)))
+        if expiry<=time.monotonic() or agent is None or agent.closed:
+            return ws
+        room=await agent_request("GameRoom")
+        if not isinstance(room,str) or (permitted and room!=permitted):
+            await ws.send_json({"error":"Open Games on the TV first."})
+            return ws
+        slot=next((i for i in range(4) if i not in seats),None)
+        if slot is None:
+            await ws.send_json({"error":"All four phone slots are in use."})
+            return ws
+        seats[slot]=ws
+        await ws.send_json({"slot":slot+1})
+        async def state(mask):
+            await agent.send_json({"game":room,"slot":slot,"mask":mask})
+        await state(0)
+        rate=0
+        start=time.monotonic()
+        while socket is agent and not agent.closed and time.monotonic()<expiry:
+            msg=await ws.receive(timeout=6)
+            if msg.type!=WSMsgType.TEXT or not msg.data.isdecimal() or len(msg.data)>5 or int(msg.data)>65535:
+                break
+            now=time.monotonic()
+            if now-start>=1:
+                start,rate=now,0
+            rate+=1
+            if rate>120:break
+            await state(int(msg.data))
+    except (TimeoutError,ConnectionError,TypeError,web.HTTPException):
+        pass
+    finally:
+        if slot is not None:
+            seats.pop(slot,None)
+            if agent is not None and not agent.closed:
+                await agent.send_json({"game":room,"slot":slot,"mask":None})
+        await ws.close()
+    return ws
+
+
 @routes.post("/control")
 async def control(request):
     bearer = request.headers.get("Authorization", "")
@@ -154,7 +235,9 @@ async def control(request):
     text = body.get("text", "")
     if action == "Heartbeat":
         return web.Response(status=204)
-    if action not in ("Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
+    if action == "InvitePlayer":
+        return await game_invite()
+    if action not in ("Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
                       "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
@@ -167,10 +250,14 @@ async def control(request):
         if not isinstance(delta, list) or len(delta) != 2 or not all(
                 type(v) is int and abs(v) <= 300 for v in delta):
             raise web.HTTPBadRequest()
+    if action in ("Home", "Frame", "Launcher", "Games", "Netflix", "NetflixSearch", "Viki", "Jellyfin", "JellyfinSearch", "Watch", "Photos", "Search", "SwitchWatch", "SwitchPhotos", "Sequence", "Shuffle", "Moments", "Resume", "JellyfinRecent"):
+        for seat in list(seats.values()):
+            await seat.close()
+        guests.clear()
     if action in ("FavoritePhoto", "PrepareArchive", "ArchivePhoto"):
         return await photo_action(session_id(bearer[7:]), action, text)
     result = await agent_request(action, text)
-    if isinstance(result, dict) and action in ("Timeline", "Recent", "JellyfinRecent", "JellyfinSearch"):
+    if isinstance(result, dict) and action in ("Pads", "PairPad", "ScanPads", "Timeline", "Recent", "JellyfinRecent", "JellyfinSearch"):
         return web.json_response(result, headers={"Cache-Control": "no-store"})
     if result is not True:
         raise web.HTTPConflict()

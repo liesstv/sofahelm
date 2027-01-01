@@ -68,13 +68,50 @@ form p{display:none}
 #jump{background:var(--mint);color:#0d2b28}
 #scrubOpen{color:var(--mint);background:#142e34}
 #photoStatus{min-height:0}
+#gameTools #usePad{background:var(--mint);color:#0c2724}
+#deviceRows{display:grid;gap:8px;padding:10px 0}
+#deviceRows div{padding:10px;border-bottom:1px solid var(--line)}
+#gamepad{margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;padding:12px max(14px,env(safe-area-inset-left));background:radial-gradient(ellipse at top,#203e49,#09131d 75%);color:white;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#gamepad[open]{display:flex;flex-direction:column}
+.gameTop,.gameBody,.shoulder,.options{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gameTop{color:var(--mint);height:42px}
+.gameTop button,.options button{font-size:14px;width:auto;min-height:39px;padding:8px 16px;border-radius:25px}
+.gameBody{flex:1;justify-content:space-around}
+.wing{width:min(35vw,calc(100dvh - 125px),360px)}
+.cross{display:grid;grid-template-columns:repeat(3,1fr);aspect-ratio:1;padding:5px}
+#gamepad [data-bit]{touch-action:none;background:#293f50;box-shadow:0 4px 0 #071019;min-height:0}
+.cross button{font-size:clamp(18px,4vw,34px);padding:0;font-weight:800}
+.face button{border-radius:50%}
+.face [data-bit="0"]{color:#92f4bc}.face [data-bit="1"]{color:#ff9395}.face [data-bit="2"]{color:#88c8ff}.face [data-bit="3"]{color:#ffda81}
+.shoulder button{padding:9px;border-radius:18px;margin-bottom:7px}
+#gamepad .pressed[data-bit]{background:var(--mint);color:#0b1922;transform:translateY(3px);box-shadow:none}
+.options{flex-direction:column;gap:20px}
+@media(orientation:portrait){.gameBody{flex-direction:column}.wing{width:min(74vw,30dvh)}.options{flex-direction:row}.cross button{font-size:22px}}
 </style>
 <header><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="4" width="28" height="21" rx="6"/><path d="M10 29h12M12 10l9 5-9 5z"/></svg><div><small>SOFAHELM</small><h1>Living room</h1></div></header>
 <output aria-live="polite">Connecting…</output>
 <nav><button id="apps">Apps</button><button id="recent">Recent</button><button id="remote">Remote</button></nav>
 <div id="shelf" hidden><h2 id="heading"></h2><div id="results"></div>
 <button id="sync">Refresh from Jellyfin on TV</button></div>
+<dialog id="gamepad" aria-label="Gamepad">
+<div class="gameTop"><strong id="seat">Connecting…</strong><button id="leavePad">Disconnect</button></div>
+<div class="gameBody">
+<div class="wing"><div class="shoulder"><button data-bit="14">L2</button><button data-bit="4">L1</button></div>
+<div class="cross"><i></i><button data-bit="12">▲</button><i></i><button data-bit="10">◀</button><i class="center"></i><button data-bit="11">▶</button><i></i><button data-bit="13">▼</button></div></div>
+<div class="options"><button data-bit="6">Select</button><button data-bit="7">Start</button></div>
+<div class="wing"><div class="shoulder"><button data-bit="5">R1</button><button data-bit="15">R2</button></div>
+<div class="cross face"><i></i><button data-bit="3">Y</button><i></i><button data-bit="2">X</button><i></i><button data-bit="1">B</button><i></i><button data-bit="0">A</button></div></div>
+</div></dialog>
 <div id="controls" hidden>
+<div id="gameTools" hidden>
+<div class="line"><button id="usePad">Play here</button><button data-key="InvitePlayer">Invite player</button><button id="devices">Controllers</button></div>
+<div id="deviceList" hidden>
+<p>Plug in USB pads, or put a Bluetooth controller in pairing mode. Pair one at a time.</p>
+<div class="line"><button data-key="ScanPads">Scan Bluetooth</button><button data-key="Pads">Refresh</button></div>
+<div id="deviceStatus" role="status"></div><div id="deviceRows"></div>
+</div></div>
+
+
 <div class="line"><button data-key="Back">Back</button><button data-key="Home">Home</button><button data-key="Escape">Exit player</button></div>
 <div class="pad"><span></span><button data-key="Up" aria-label="Up">▲</button><span></span>
 <button data-key="Left" aria-label="Left">◀</button><button id="ok" data-key="Select">Select</button><button data-key="Right" aria-label="Right">▶</button>
@@ -104,7 +141,7 @@ form p{display:none}
 <h2 id="frameHeading">Photo frame</h2>
 <div id="photoActions"><div class="line"><button data-key="FavoritePhoto">♡ Favorite</button><button data-key="PrepareArchive">Archive…</button></div>
 <div id="photoStatus" role="status"></div></div>
-<div class="line"><button data-key="Frame">Show frame</button><button data-key="Launcher">TV apps</button><button data-key="PlayPause">Pause / play</button></div>
+<div class="line"><button data-key="Home">Home</button><button data-key="Launcher">TV apps</button><button data-key="PlayPause">Pause / play</button></div>
 <div class="line"><button data-key="Sequence">In order</button><button data-key="Shuffle">Shuffle</button><button data-key="Moments">By day</button></div>
 <div class="line"><button data-key="Previous">Previous photo</button><button data-key="Next">Next photo</button></div>
 </main>
@@ -136,9 +173,95 @@ document.querySelector('#apps').onclick=()=>view(false)
 document.querySelector('#remote').onclick=()=>view(true)
 view(!ticket&&sessionStorage.getItem('view')==='remote')
 const identity=document.querySelector('#identity')
+const tools=document.querySelector('#gameTools'),deviceList=document.querySelector('#deviceList')
+const game=document.querySelector('#gamepad'),seat=document.querySelector('#seat')
+let poll,padSocket,keepPad,wake,guest=false
+function devices(data){
+ const rows=document.querySelector('#deviceRows')
+ rows.replaceChildren()
+ document.querySelector('#deviceStatus').textContent=data.status||(data.busy?'Searching…':'')
+ if(!data.attached.length&&!data.available.length)rows.textContent='No controllers detected.'
+ for(const i of data.attached){
+  const row=document.createElement('div')
+  row.textContent=i.kind+' · '+i.name;rows.append(row)
+ }
+ for(const i of data.available){
+  const b=document.createElement('button')
+  b.textContent=(i.paired?'Connect ':'Pair ')+i.name+' · '+i.key.slice(-5)
+  b.onclick=()=>send('PairPad',i.key);rows.append(b)
+ }
+ clearTimeout(poll)
+ if(data.busy)poll=setTimeout(()=>{if(!deviceList.hidden&&!tools.hidden&&!controls.hidden)send('Pads')},2400)
+}
+document.querySelector('#devices').onclick=()=>{
+ deviceList.hidden=!deviceList.hidden
+ if(!deviceList.hidden)send('Pads')
+}
+const fingers=new Map()
+function transmit(){
+ let mask=0
+ for(const bit of fingers.values())mask|=1<<bit
+ for(const b of game.querySelectorAll('[data-bit]'))b.classList.toggle('pressed',!!(mask&(1<<b.dataset.bit)))
+ if(padSocket?.readyState===1)padSocket.send(String(mask))
+}
+function releasePad(){fingers.clear();transmit()}
+game.oncontextmenu=e=>e.preventDefault()
+game.onpointerdown=e=>{
+ const b=e.target.closest('[data-bit]')
+ if(!b)return
+ e.preventDefault()
+ b.setPointerCapture(e.pointerId)
+ fingers.set(e.pointerId,+b.dataset.bit);transmit()
+}
+game.onpointermove=e=>{
+ if(!fingers.has(e.pointerId))return
+ const b=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-bit]')
+ if(b&&fingers.get(e.pointerId)!==+b.dataset.bit){fingers.set(e.pointerId,+b.dataset.bit);transmit()}
+}
+game.onpointerup=game.onpointercancel=game.onlostpointercapture=e=>{if(fingers.delete(e.pointerId))transmit()}
+function leave(){
+ releasePad();clearInterval(keepPad);padSocket?.close();padSocket=null
+ wake?.release();wake=null
+ if(game.open)game.close()
+ if(guest)out.textContent='Controller disconnected. Tap Reconnect to play again.'
+}
+document.querySelector('#leavePad').onclick=leave
+game.oncancel=leave
+window.addEventListener('pagehide',leave)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)releasePad()})
+function startPad(){
+ if(padSocket)return
+ const socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/gamepad')
+ padSocket=socket
+ seat.textContent='Connecting…'
+ game.showModal()
+ socket.onopen=()=>socket.send(key||'')
+ socket.onmessage=async event=>{
+  if(socket!==padSocket)return
+  const reply=JSON.parse(event.data)
+  if(reply.error){leave();out.textContent=reply.error;return}
+  seat.textContent='Player '+reply.slot+'  ·  Connected'
+  keepPad=setInterval(transmit,300)
+  try{wake=await navigator.wakeLock?.request('screen')}catch{}
+ }
+ socket.onclose=()=>{if(socket===padSocket){leave();out.textContent='Gamepad disconnected. Reconnect or scan a new invite.'}}
+}
+document.querySelector('#usePad').onclick=startPad
+async function joinPlayer(){
+ guest=true
+ for(const n of document.querySelectorAll('nav,main,#controls,#volume,#shelf'))n.hidden=true
+ const r=await post('/join',ticket,{})
+ if(!r.ok){out.textContent='Invite expired. Ask the host for a new code.';return}
+ key=(await r.json()).key
+ const reconnect=document.createElement('button')
+ reconnect.textContent='Reconnect';reconnect.onclick=startPad;document.body.append(reconnect)
+ startPad()
+}
 function account(app){
+ tools.hidden=app!=="Games"
+ deviceList.hidden=true
  sessionStorage.setItem('activeSite',app)
- document.querySelector('#seek').hidden=app==='Photos'
+ document.querySelector('#seek').hidden=['Photos','Games'].includes(app)
  identity.hidden=!['Watch','Photos'].includes(app)
  document.querySelector('#switch').textContent='Switch user · '+(app==='Photos'?'Immich':'Watch')
 }
@@ -147,7 +270,7 @@ document.querySelector('#switch').onclick=()=>{
  const app=sessionStorage.getItem('activeSite')
  if(['Watch','Photos'].includes(app)&&confirm('Clear this app’s TV sign-in and open a new login?'))send('Switch'+app)
 }
-const launches=['Watch','SwitchWatch','SwitchPhotos','Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
+const launches=['Games','Watch','SwitchWatch','SwitchPhotos','Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
 let queue=Promise.resolve()
 function showShelf(search,items){
  view(false);main.hidden=true;shelf.hidden=false
@@ -203,6 +326,14 @@ async function deliver(action,text){
    return
   }
   status.textContent=action==='FavoritePhoto'?'♥ Saved to Immich Favorites':'Archived in Immich'
+  return
+ }
+ if(['Pads','ScanPads','PairPad'].includes(action)){
+  if(r.ok)devices(await r.json());else out.textContent='Controller check failed. Try Refresh.'
+  return
+ }
+ if(action==='InvitePlayer'){
+  out.textContent=r.ok?'Scan the TV code with one phone. Invite expires in 90 seconds.':'Open Games on the TV first.'
   return
  }
  if(action==='Timeline'){
@@ -283,6 +414,7 @@ const marks={
  Jellyfin:'M12 3L2 20Q12 17 22 20Z M12 10l-2 4h4z',
  Photos:'M3 5h18v14H3z M3 16l5-5 5 5 3-3 5 5 M16 9h.1',
  Watch:'M4 4h16v16H4z M10 8l6 4-6 4z',
+ Games:'M8 5h8q4 0 5 8l1 5q-1 4-6-2H8q-5 6-6 2l1-5q1-8 5-8 M6 10h4 M8 8v4 M15 11h.1 M18 9h.1',
  Home:'M3 11l9-8 9 8 M5 10v11h5v-7h4v7h5V10'
 }
 const scrub=document.querySelector('#scrub'),slider=document.querySelector('#slider')
@@ -307,7 +439,7 @@ for(const b of document.querySelectorAll('#seek [data-key]')){
  b.oncontextmenu=e=>e.preventDefault()
  b.onclick=e=>{if(!held||e.detail===0)send(b.dataset.key);held=false}
 }
-for(const name of ['Netflix','Viki','Jellyfin','Photos','Watch','Home']){
+for(const name of ['Netflix','Viki','Jellyfin','Photos','Watch','Games']){
  const b=document.createElement('button');b.textContent=name==="Photos"?"Immich":name;const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true')
  icon.innerHTML='<path stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" d="'+marks[name]+'"/>'
@@ -322,6 +454,7 @@ document.querySelector('form').onsubmit=e=>{
  q.blur();send(provider.value,term)
 }
 async function pair(){
+ if(ticket.startsWith("play-"))return joinPlayer()
  if(ticket){
  const r=await post('/pair',ticket,{})
  if(r.ok){key=(await r.json()).key;sessionStorage.setItem('session',key);view(false)}
@@ -330,7 +463,7 @@ async function pair(){
  out.textContent=key?'Paired for this session':'Scan the QR code on your TV to pair.'
 }
 async function heartbeat(){
- if(!key||document.hidden)return
+ if(guest||!key||document.hidden)return
  try{
   const r=await post('/control',key,{action:'Heartbeat'})
   if(r.status===403){
