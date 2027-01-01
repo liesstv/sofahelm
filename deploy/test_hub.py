@@ -58,3 +58,10 @@ class TestPhotoScope(unittest.TestCase):
         items = [("b", "2026-04-25T11"), ("x", "2026-05-10T12"), ("a", "2026-04-25T09")]
         grouped = hub.photos.order(items, "Moments")
         self.assertIn("ab", "".join(i[0] for i in grouped))
+
+    def test_shuffle(self):
+        a = dict(id="a", type="IMAGE", visibility="timeline", isTrashed=False,
+                 isArchived=False, localDateTime="2020-01-01T01", width=1920, height=1080)
+        self.assertEqual(hub.photos.candidates([
+            a | dict(originalFileName="Screenshot-12.png"),
+            a | dict(width=12), a | dict(visibility="locked"), a, a | dict(id="b")]), [a])

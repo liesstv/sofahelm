@@ -38,8 +38,8 @@ async def refresh(ws):
 async def frame(request):
     if not auth(request, secret):
         raise web.HTTPForbidden()
-    mode = request.query.get("mode", "Sequence")
-    if mode not in ("Sequence", "Shuffle", "Moments"):
+    mode = request.query.get("mode", "Default")
+    if mode not in ("Default", "Sequence", "Shuffle", "Moments"):
         raise web.HTTPBadRequest()
     try:
         return await photos.preview(mode)

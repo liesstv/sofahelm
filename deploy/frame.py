@@ -2,7 +2,6 @@
 import asyncio
 from datetime import datetime
 from io import BytesIO
-from pathlib import Path
 import threading
 import time
 
@@ -16,14 +15,12 @@ class Frame(Gtk.Overlay):
         super().__init__()
         self.hub = hub
         self.open_apps = open_apps
-        self.mode = "Sequence"
+        self.mode = "Default"
         self.paused = self.busy = False
         self.active = False
         self.history = []
         self.index = -1
         self.due = 0
-        self.fallbacks = sorted(Path("/usr/share/backgrounds/fedora-workstation").glob("*dark.webp"))
-        self.counter = 0
         self.slides = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
                                 transition_duration=1100, hexpand=True, vexpand=True)
         self.set_child(self.slides)
@@ -80,9 +77,6 @@ class Frame(Gtk.Overlay):
                 src = asyncio.run(self.fetch(mode)) if self.hub else None
             except (aiohttp.ClientError, OSError):
                 src = None
-            if not src and self.fallbacks:
-                src = self.fallbacks[self.counter % len(self.fallbacks)]
-                self.counter += 1
             if src:
                 with Image.open(src) as raw:
                     photo = ImageOps.exif_transpose(raw).convert("RGB")
@@ -109,3 +103,4 @@ class Frame(Gtk.Overlay):
         image = self.images[1] if self.slides.get_visible_child() == self.images[0] else self.images[0]
         image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(self.history[self.index])))
         self.slides.set_visible_child(image)
+        print("Immich preview displayed", flush=True)
