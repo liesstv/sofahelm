@@ -34,7 +34,7 @@
       notify: Validate SSH
     - name: Install display and media tools
       ansible.builtin.dnf:
-        name: [firefox, python3-gobject, gtk4, libva-utils, wireplumber, bluez, python3-aiohttp, qrencode]
+        name: [firefox, python3-gobject, gtk4, libva-utils, wireplumber, bluez, python3-aiohttp, qrencode, chromium]
         state: present
         lock_timeout: 300
     - name: Create locked TV account
@@ -93,6 +93,8 @@
           user_pref("toolkit.startup.max_resumed_crashes", -1);
           user_pref("browser.sessionstore.resume_from_crash", false);
           user_pref("browser.shell.checkDefaultBrowser", false);
+          user_pref("permissions.default.desktop-notification", 2);
+          user_pref("layout.css.devPixelsPerPx", "{{ sofahelm_browser_scale | default('1.5') }}");
       when: sofahelm_firefox_profile is defined
     - name: Supervise the launcher during graphical sessions
       ansible.builtin.copy:

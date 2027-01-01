@@ -30,6 +30,8 @@ summary{cursor:pointer;padding:14px 0;color:#8ae6cd}details p{font-size:14px}
 <button data-key="Left" aria-label="Left">◀</button><button id="ok" data-key="Select">Select</button><button data-key="Right" aria-label="Right">▶</button>
 <span></span><button data-key="Down" aria-label="Down">▼</button></div>
 <div class="line"><button data-key="Previous">Previous</button><button data-key="PlayPause">Play / pause</button><button data-key="Next">Next</button></div>
+<div id="identity" hidden><button id="switch">Switch user</button>
+<p>Choose single sign-on on the TV. At the passkey prompt, choose another device and scan its code with your phone. Bluetooth must be on. Never send a password through the remote.</p></div>
 <details><summary>Touchpad &amp; keyboard</summary>
 <div id="pad">Swipe to move · Tap to click</div>
 <input id="type" maxlength="80" autocomplete="off" autocapitalize="none" placeholder="Type in focused TV field" aria-label="TV text">
@@ -62,7 +64,18 @@ function view(remote){
 document.querySelector('#apps').onclick=()=>view(false)
 document.querySelector('#remote').onclick=()=>view(true)
 view(!ticket&&sessionStorage.getItem('view')==='remote')
-const launches=['Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
+const identity=document.querySelector('#identity')
+function account(app){
+ sessionStorage.setItem('activeSite',app)
+ identity.hidden=!['Watch','Photos'].includes(app)
+ document.querySelector('#switch').textContent='Switch user · '+(app==='Photos'?'Immich':'Watch')
+}
+account(sessionStorage.getItem('activeSite')||'')
+document.querySelector('#switch').onclick=()=>{
+ const app=sessionStorage.getItem('activeSite')
+ if(['Watch','Photos'].includes(app)&&confirm('Clear this app’s TV sign-in and open a new login?'))send('Switch'+app)
+}
+const launches=['Watch','SwitchWatch','SwitchPhotos','Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
 let queue=Promise.resolve()
 function send(action,text=''){
  queue=queue.then(()=>deliver(action,text))
@@ -73,7 +86,7 @@ async function deliver(action,text){
  out.textContent=r.ok?'TV accepted '+(action==='NetflixSearch'?'Netflix search':action):r.status===403?'Scan the current TV code to pair.':'TV unavailable. Try again.'
  if(r.status===409)out.textContent='Wait for the TV app to open, then try again.'
  if(r.ok&&action==='Type')document.querySelector('#type').value=''
- if(r.ok&&launches.includes(action)){q.value='';q.blur();view(true)}
+ if(r.ok&&launches.includes(action)){account(action.replace(/^Switch/,''));q.value='';q.blur();view(true)}
  if(r.ok&&action==="Home")view(false)
  }catch{out.textContent='Connection lost. Try again.'}
 }
@@ -106,8 +119,8 @@ pad.onpointerup=()=>{
 }
 pad.onpointercancel=()=>{point=null;dx=dy=0}
 for(const b of document.querySelectorAll('[data-key]'))b.onclick=()=>send(b.dataset.key)
-for(const name of ['Netflix','Viki','Jellyfin','Photos','Home']){
- const b=document.createElement('button');b.textContent=name;b.onclick=()=>send(name);document.querySelector('section').append(b)
+for(const name of ['Netflix','Viki','Jellyfin','Photos','Watch','Home']){
+ const b=document.createElement('button');b.textContent=name==="Photos"?"Immich":name;b.onclick=()=>send(name);document.querySelector('section').append(b)
 }
 document.querySelector('form').onsubmit=e=>{e.preventDefault();if(q.value.trim())send(document.querySelector('select').value,q.value.trim())}
 async function pair(){

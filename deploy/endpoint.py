@@ -9,6 +9,7 @@ import os
 import pathlib
 import pwd
 import secrets
+import shutil
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,7 +29,10 @@ config = pathlib.Path("/etc/sofahelm-sites.json")
 sites = json.loads(config.read_text()) if config.exists() else {}
 if sites:
     assert all(url.startswith("https://") for url in sites.values())
-    actions.extend(["Jellyfin", "Photos"])
+    actions[2:2] = ["Jellyfin", "Photos"]
+if "Watch" in sites:
+    actions.insert(4, "Watch")
+columns = 3 if len(actions) == 9 else 2
 player = False
 port = 18746
 
@@ -234,6 +238,8 @@ def press(name, text):
         index = next((i for i, b in enumerate(buttons) if b.has_focus()), 0)
         if name in ("Left", "Up", "Previous", "Right", "Down", "Next"):
             step = -1 if name in ("Left", "Up", "Previous") else 1
+            if name in ("Up", "Down"):
+                step *= columns
             buttons[(index + step) % len(buttons)].grab_focus()
         elif name == "Select":
             buttons[index].emit("clicked")
@@ -241,7 +247,15 @@ def press(name, text):
             return False
         return True
 
+    # Chromium creates its own app scope. Check the live MainPID before
+    # trusting that window, without granting access to unrelated browsers.
+    main_pid = subprocess.run(
+        ["systemctl", "--user", "show", "--value", "-p", "MainPID", "sofahelm-player.service"],
+        capture_output=True, text=True, timeout=2).stdout.strip()
+
     def owns(pid):
+        if pid > 0 and str(pid) == main_pid:
+            return True
         try:
             return pathlib.Path(f"/proc/{pid}/cgroup").read_text().strip().endswith("/sofahelm-player.service")
         except OSError:
@@ -267,6 +281,10 @@ def press(name, text):
         name = "Previous" if name == "Left" else "Next"
     if name in ("Select", "Click"):
         profile_mode = False
+    return send_input(name, text)
+
+
+def send_input(name, text=""):
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     dest = "org.gnome.Mutter.RemoteDesktop"
 
@@ -277,7 +295,12 @@ def press(name, text):
     path = call("/org/gnome/Mutter/RemoteDesktop", "CreateSession")[0]
     try:
         call(path, "Start")
-        if name == "Move":
+        if name in ("Mute", "VolumeDown", "VolumeUp"):
+            # Route through GNOME so the shell owns the fullscreen volume OSD.
+            code = {"Mute": 113, "VolumeDown": 114, "VolumeUp": 115}[name]
+            for state in (True, False):
+                call(path, "NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, state)))
+        elif name == "Move":
             dx, dy = json.loads(text)
             call(path, "NotifyPointerMotionRelative", GLib.Variant("(dd)", (dx, dy)))
         elif name == "Click":
@@ -301,7 +324,8 @@ def dispatch(name, text=""):
     if name == "Home":
         stop_player()
         window.present()
-    elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Search", "NetflixSearch", "JellyfinSearch"):
+    elif name in ("Netflix", "Viki", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos", "Search", "NetflixSearch", "JellyfinSearch"):
+        name = name.removeprefix("Switch")
         url = {"Netflix": "https://www.netflix.com/browse", "Viki": "https://www.viki.com/", **sites}.get(name)
         if name == "JellyfinSearch":
             url = sites["Jellyfin"].rstrip("/") + "/web/#/search.html?" + urlencode({"query": text}, quote_via=quote)
@@ -311,19 +335,26 @@ def dispatch(name, text=""):
             url = "https://www.viki.com/search?" + urlencode({"q": text})
         stop_player()
         netflix = profile_mode = name in ("Netflix", "NetflixSearch")
+        properties = []
+        browser = ["/usr/bin/firefox", "--no-remote", "--kiosk", url]
+        if name in ("Watch", "Photos"):
+            profile = runtime / "sofahelm-private"
+            properties = ["--property=RuntimeDirectory=sofahelm-private",
+                          "--property=RuntimeDirectoryMode=0700"]
+            browser = [shutil.which("chromium-browser") or "/usr/bin/chromium",
+                       "--user-data-dir=" + str(profile), "--no-first-run",
+                       "--incognito", "--password-store=basic", "--disable-sync",
+                       "--disable-notifications", "--no-default-browser-check",
+                       "--force-renderer-accessibility", "--force-device-scale-factor=1.5",
+                       "--ozone-platform=wayland", "--kiosk", url]
         subprocess.run(["systemd-run", "--user", "--quiet", "--collect",
                         "--unit=sofahelm-player", "--service-type=exec",
                         "--property=PartOf=sofahelm.service", "--property=ExitType=cgroup",
                         "--description=SofaHelm browser", "--property=KillMode=mixed", "--property=TimeoutStopSec=8", "--property=StandardOutput=null",
-                        "--property=StandardError=null", "/usr/bin/firefox", "--no-remote",
-                        "--kiosk", url], check=True, timeout=4)
+                        "--property=StandardError=null", *properties, *browser], check=True, timeout=4)
         player = True
-    elif name == "Mute":
-        subprocess.Popen(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
-    elif name in ("VolumeUp", "VolumeDown"):
-        step = "5%+" if name == "VolumeUp" else "5%-"
-        subprocess.run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", step],
-                       check=True, timeout=2)
+    elif name in ("Mute", "VolumeUp", "VolumeDown"):
+        send_input(name)
     return False
 
 
@@ -400,7 +431,7 @@ async def run_agent():
                             try:
                                 if event["action"] in KEYS or event["action"] in ("Move", "Click", "Type"):
                                     ok = press(event["action"], event.get("text", ""))
-                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch"]:
+                                elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchWatch", "SwitchPhotos"]:
                                     dispatch(event["action"], event.get("text", ""))
                                     ok = True
                             finally:
@@ -425,20 +456,25 @@ def activate(app):
     title.set_markup('<span size="48000" weight="bold">SofaHelm</span>')
     box.append(title)
     box.append(Gtk.Label(label="LIVING ROOM    /    Select an app"))
-    for name in actions:
-        button = Gtk.Button(label={"VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
-        button.set_size_request(460, 68)
+    grid = Gtk.Grid(column_spacing=24, row_spacing=24, column_homogeneous=True)
+    box.append(grid)
+    for index, name in enumerate(actions):
+        button = Gtk.Button(label={"Photos": "Immich", "VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
+        button.set_size_request(310 if columns == 3 else 364, 154 if index < 6 else 112)
         button.connect("clicked", lambda _, n=name: dispatch(n))
         buttons.append(button)
-        box.append(button)
+        grid.attach(button, index % columns, index // columns, 1, 1)
     window.connect("close-request", lambda *_: True)
     row = Gtk.Box(spacing=90, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
     row.append(box)
     if "Hub" in sites:
         phone = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24,
                         valign=Gtk.Align.CENTER)
-        picture = Gtk.Image(pixel_size=350)
+        picture = Gtk.Image(pixel_size=410)
         caption = Gtk.Label(label="Connecting to room controller…")
+        caption.set_wrap(True)
+        caption.set_max_width_chars(29)
+        caption.set_justify(Gtk.Justification.CENTER)
         phone.append(picture)
         phone.append(caption)
         row.append(phone)
@@ -448,7 +484,13 @@ def activate(app):
     keys.connect("key-pressed", lambda _, k, *args: dispatch("Home") if k == Gdk.KEY_Escape else False)
     window.add_controller(keys)
     style = Gtk.CssProvider()
-    style.load_from_string("button {font-size: 22px;} button:focus {background: #82f2cd; color: #092520; outline: 4px solid #24ae92;}")
+    style.load_from_string("""
+        window {background: #0b1922; color: #effbf9;}
+        label {font-size: 26px;}
+        button {background: #203747; color: #effbf9; font-weight: bold; border-radius: 24px;}
+        button label {font-size: 36px;}
+        button:focus {background: #82f2cd; color: #092520; outline: 6px solid #24ae92; outline-offset: 3px;}
+    """)
     Gtk.StyleContext.add_provider_for_display(window.get_display(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     window.fullscreen()
     window.present()

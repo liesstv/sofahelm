@@ -31,6 +31,7 @@ sofahelm_sites:
   Hub: https://remote.example.invalid
   Jellyfin: https://media.example.invalid
   Photos: https://photos.example.invalid
+  Watch: https://watch.example.invalid
 ```
 
 Restart the graphical user service after updates. The endpoint initiates /agent over WSS and retries after outages. Scan the launcher QR to open the mobile remote. The fragment is consumed once and expires within two minutes. Anyone who can see the code can pair. Up to eight sessions last eight hours each. Restarting the hub revokes them. The unpaired URL alone grants no control. For a lost device credential replace the key on both sides and restart both services.
@@ -39,8 +40,20 @@ Use the phone keyboard microphone or type, review the query and press Search on 
 
 ## Phone navigation
 
-Launching a site switches the paired phone to Remote. Apps returns to the app list without closing the site. Home stops the entire Firefox user service. On the launcher, arrows move the highlighted button and Select activates it. Next and Previous use browser tab order. Volume and mute go directly to PipeWire.
+Launching a site switches the paired phone to Remote. Apps returns to the app list without closing the site. Home stops the entire Firefox user service. On the launcher, arrows move the highlighted button and Select activates it. Next and Previous use browser tab order. Volume and mute use the GNOME media keys.
 
-The GNOME session requires Mutter remote desktop input and AT-SPI accessibility. The agent checks the active window against the dedicated player cgroup before sending browser input. Touchpad gestures use relative motion. Tap for a left click. Send text inserts printable characters into the focused field. Never send passwords, codes or payment data through this tool. Use the service's own authentication flow.
+The GNOME session requires Mutter remote desktop input and AT-SPI accessibility. The agent checks the active window against the player service’s main PID or its dedicated cgroup before sending browser input. Touchpad gestures use relative motion. Tap for a left click. Send text inserts printable characters into the focused field. Never send passwords, codes or payment data through this tool. Use the service's own authentication flow.
 
 Netflix catalog navigation uses visible carousel links. Select opens the focused title and looks for the Play link inside its details dialog. The player retains normal Enter behavior. Netflix markup and accessibility vary across releases. Jellyfin search requires an authenticated library session. Its sign-in screen uses form order for Up and Down. The optional inventory variable sofahelm_firefox_profile is the existing dedicated profile directory name inside the TV user's Firefox configuration. The playbook suppresses startup recovery prompts for that profile and changes browser shutdown to allow child processes to exit cleanly.
+
+### Couch layout and volume
+
+With Watch configured, the 1080p pilot uses a three-column launcher with large app tiles and a lower row of audio controls. Set the optional inventory variable `sofahelm_browser_scale` to a string such as `"1.5"` for the dedicated Firefox profile. The scale applies on the next Firefox start and leaves the phone and HDMI resolution unchanged. Website layouts can respond differently to the reduced CSS viewport.
+
+Volume and mute use GNOME media keys to show the shell's native volume bar above fullscreen video. While testing with USB capture equipment, check the default sink with wpctl. A capture device may take priority over the laptop speakers. Use the TV account to select the built-in analog sink until the television is connected.
+
+### Watch and Immich
+
+Set the optional Watch entry in sofahelm_sites to the HTTPS address of your private video service. Photos points at Immich. These sites launch Chromium in a private session using a temporary systemd runtime directory. The TV does not need to unlock the desktop keyring. Home or switching apps ends the local session. **Switch user** closes the current site and opens a fresh session after confirmation. This does not revoke identity-provider sessions on your other devices.
+
+Use the remote touchpad to select the identity provider. In Immich choose the configured OAuth sign-in button. Enter your login name using the TV text field. If your provider offers a passkey, choose the phone or another device in the browser prompt. Use Bluetooth and the phone camera to complete the browser's challenge. This QR is separate from room pairing. The remote does not relay passkeys or sign-in codes. Support depends on the browser, phone and identity provider.

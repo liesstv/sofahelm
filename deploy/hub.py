@@ -93,7 +93,7 @@ async def control(request):
     action = body.get("action")
     text = body.get("text", "")
     if action not in ("Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
-                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos") or not isinstance(text, str) or len(text) > 160:
+                      "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchWatch", "SwitchPhotos") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
         raise web.HTTPBadRequest()
@@ -109,7 +109,7 @@ async def control(request):
     pending[uid] = future = asyncio.get_running_loop().create_future()
     try:
         await socket.send_json(dict(id=uid, action=action, text=text))
-        if not await asyncio.wait_for(future, 5):
+        if not await asyncio.wait_for(future, 15):
             raise web.HTTPConflict()
     except (TimeoutError, ConnectionError):
         raise web.HTTPServiceUnavailable()
