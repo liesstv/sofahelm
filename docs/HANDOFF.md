@@ -5,3 +5,5 @@ Feature 001 runs locally. Read [setup](../README.md#try-the-browser-remote) and 
 Tested in headless Chromium with synthetic audio and a generated test image. Both language drafts reached the editor. Spanish recognition needed correction. Tested rapid Back, focus restore, cancelled permission, mic cleanup, private draft delivery and field changes. No real TV, microphone or phone validation.
 
 Next separate production routing from the lab. Implement real enrollment and scoped identities behind trusted HTTPS, heartbeat and recovery, then device-local speech routing. Validate NPM and browser capture before enabling LAN access. Keep controller-independent Home and actual HDMI confirmation as separate physical release gates. No hardware or deployment changes are authorized in this milestone.
+
+Local multi-photo rotation and offline Home were exercised under Chromium's offline emulation. Confirm on the physical compositor when hardware work is authorized. No automated wake or background photo activation.

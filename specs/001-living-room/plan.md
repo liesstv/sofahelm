@@ -23,3 +23,5 @@ Use a loopback-only development shell with a disposable operator account, consol
 Use a separate authenticated socket bound to a live edit lease. Stream mono 16 kHz PCM from AudioWorklet for at most 20 seconds. Bound processor admission and cancel subprocesses on disconnect. First use a blocked synthetic worker and prove Home can still run. Then use synthetic microphone files with the local multilingual model, compare English and Spanish, and confirm editing precedes insertion. Pending hardware checks remain separate.
 
 Launch a second window for the paired session. Keep foreground and tile position on the simulated agent. Use a browser-local image object URL. Test keyboard and remote changes, focus restoration, stale fields and absence of photo uploads before claiming desktop simulation support.
+
+Test the paired TV window with two generated images. Verify image changes, pause, local Home while disconnected and no reappearance after reconnect. Keep the offline override local and explicit. The browser simulation does not establish physical agent behavior.

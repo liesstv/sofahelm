@@ -10,6 +10,7 @@ if (isTV) {
   el('roomname').textContent = el('room').selectedOptions[0].text;
   document.title = el('roomname').textContent + ' · SofaHelm TV';
 }
+let photos = [], index = 0, paused = false, slideshow, localHome = false;
 let challenge = location.hash.slice(1);
 history.replaceState(null, '', isTV ? '/?tv='+tvRoom : '/');
 let room = el('room').value, state, events, lease, refreshID = 0, qrTimer, editTimer;
@@ -31,7 +32,7 @@ function resetEdit() {
 function signedOut() {
   ++refreshID;
   state = null;
-  if (el('picture').src) URL.revokeObjectURL(el('picture').src);
+  clearPhotos();
   el('picture').removeAttribute('src');
   el('file').value = '';
   events?.close();
@@ -80,12 +81,15 @@ async function refresh() {
   el('arrows').hidden = isTV || state.app !== 'home';
   for (const [n,id] of ['photos','search'].entries())
     el(id).setAttribute('aria-current',String(n === state.focus));
-  el('picture').hidden = state.app !== 'photos' || !el('picture').src;
-  document.body.dataset.app = state.app;
+  if (localHome) {
+    el('sync').disabled = !navigator.onLine;
+    return;
+  }
+  paintTV(state.app);
   if (state.app === 'search' && !lease) {
     try {
       const text = await api('display');
-      if (seq !== refreshID) return;
+      if (seq !== refreshID || localHome) return;
       el('display').textContent = text;
       el('show').hidden = false;
     } catch (err) {
@@ -150,7 +154,11 @@ for (const op of ['home','photos','search','left','right','select']) bind(op,() 
   const target = room, generation = state?.generation, expires = Date.now()+750;
   pending = pending.then(async () => {
     if (!state || room !== target || generation !== state.generation || Date.now() >= expires) return;
-    await api(op,{expires});
+    try { await api(op,{expires}); }
+    catch (err) {
+      if (isTV && op==='home' && err instanceof TypeError) stopLocally();
+      throw err;
+    }
     await refresh();
   }).catch(problem);
   return pending;
@@ -293,16 +301,81 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && active) discard('Recording discarded.');
 });
 
+function clearPhotos() {
+  clearInterval(slideshow);
+  slideshow = null;
+  photos.forEach(url => URL.revokeObjectURL(url));
+  photos = [];
+  index = 0;
+  el('picture').removeAttribute('src');
+  el('picture').hidden = true;
+}
+function advance(delta) {
+  if (!photos.length) return;
+  index = (index+delta+photos.length)%photos.length;
+  el('picture').src = photos[index];
+}
+function paintTV(app) {
+  document.body.dataset.app = app;
+  if (!isTV) return;
+  const home = app === 'home';
+  el('intro').hidden = el('guide').hidden = !home;
+  el('eyebrow').hidden = el('app').hidden = home;
+  el('summary').textContent = photos.length
+    ? photos.length+' selected · Arrow keys to browse · Space to pause'
+    : 'Choose photos above to start a private slideshow.';
+  const viewing = app === 'photos' && photos.length > 0;
+  el('picture').hidden = !viewing;
+  if (!viewing) paused = false;
+  el('picture').dataset.paused = String(paused);
+  if (!viewing || paused) {
+    clearInterval(slideshow);
+    slideshow = null;
+  } else if (!slideshow && photos.length > 1) {
+    slideshow = setInterval(() => advance(1), 10000);
+  }
+}
 el('file').onchange = () => {
-  const file = el('file').files[0];
-  if (!file || !['image/jpeg','image/webp','image/png'].includes(file.type)) return;
-  if (el('picture').src) URL.revokeObjectURL(el('picture').src);
-  el('picture').src = URL.createObjectURL(file);
-  el('picture').hidden = state?.app !== 'photos';
+  const files = Array.from(el('file').files).filter(file =>
+    ['image/jpeg','image/webp','image/png'].includes(file.type));
+  if (!files.length) return;
+  clearPhotos();
+  photos = files.map(file => URL.createObjectURL(file));
+  advance(0);
+  paintTV(localHome?'home':state.app);
 };
+function stopLocally() {
+  localHome = true;
+  hideCode();
+  paintTV('home');
+  el('display').textContent = '';
+  el('offline').hidden = false;
+  el('sync').disabled = !navigator.onLine;
+  document.body.classList.add('local-home');
+}
+window.addEventListener('online', () => {if (localHome) refresh().catch(problem);});
+window.addEventListener('offline', () => {el('sync').disabled = true;});
+bind('sync',async () => {
+  await api('home',{expires:Date.now()+750});
+  localHome = false;
+  document.body.classList.remove('local-home');
+  el('offline').hidden = true;
+  await refresh();
+});
 el('full').onclick = () => document.documentElement.requestFullscreen().catch(problem);
 document.addEventListener('keydown', e => {
   if (!isTV || !state || lease || e.target.matches('input,select,textarea')) return;
+  if (localHome) {
+    e.preventDefault();
+    if (e.key==='Enter') el('sync').click();
+    return;
+  }
+  if (state.app==='photos' && ['ArrowRight','ArrowLeft',' '].includes(e.key)) {
+    e.preventDefault();
+    if (e.key===' ') { paused=!paused;paintTV('photos'); }
+    else advance(e.key==='ArrowLeft'?-1:1);
+    return;
+  }
   let action = {Escape:'home',Backspace:'home',Home:'home'}[e.key];
   if (state.app === 'home')
     action ||= {ArrowLeft:'left',ArrowRight:'right',Enter:'select'}[e.key];
@@ -310,5 +383,6 @@ document.addEventListener('keydown', e => {
     action = 'show';
   if (!action) return;
   e.preventDefault();
+  if (action==='home' && !navigator.onLine) return stopLocally();
   if (!e.repeat) el(action).click();
 });

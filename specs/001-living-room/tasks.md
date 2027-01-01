@@ -31,3 +31,4 @@ US1 precedes US2. US3 reuses the US2 field contract. No deployment in this featu
 - [x] T018 [US1] Verify dedicated TV view, arrow navigation, local image and synchronized remote via Playwright (FR-012).
 
 Partial coverage — T006 has a stalled fake worker, session cancellation and synthetic browser coverage in internal/remote/speech_test.go and tests/e2e/speech/. T007 supports controller-hosted whisper.cpp only. T013 checks synthetic markers against the in-memory lab and working directory. Actual proxy logs and persistence adapters remain untested. T004 and T005 have browser simulations only. T009 has a real QR image and same-machine scan path. Physical phones and trusted HTTPS are outstanding.
+- [x] T019 [US1] Exercise two local photos, pause, offline exit and reconnect in the TV browser test (FR-013).

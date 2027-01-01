@@ -12,12 +12,15 @@
 <div id="panel" hidden>
 <a id="openTV" target="_blank" rel="noopener">Open TV window ↗</a>
 <div id="tools" hidden><span id="roomname"></span><button id="full">Full screen</button>
-<label>Choose local photo<input type="file" accept="image/jpeg,image/png,image/webp" id="file"></label></div>
-<article><img id="picture" hidden alt="Selected photo"><small>SIMULATED DISPLAY</small><h1 id="app"></h1><p id="display"></p>
+<label>Choose photos<input multiple type="file" accept="image/jpeg,image/png,image/webp" id="file"></label></div>
+<section id="offline" hidden><h1>Home</h1><p>Photos stopped on this display. Press Enter to return the remote to Home when connected.</p><button id="sync" disabled>Return remote to Home</button></section>
+<article><img id="picture" hidden alt="Selected photo"><small id="eyebrow">SIMULATED DISPLAY</small><h1 id="app"></h1>
+<div id="intro" hidden><span>YOUR LIBRARY</span><h1>Photos on the big screen</h1><p id="summary">Choose photos above to start a private slideshow.</p></div><p id="display"></p>
 <img id="qr" hidden alt="Scan to type into the current search field">
 <p id="hint" hidden>Valid for 90 seconds · Same computer only<br><a id="local" target="_blank" rel="noopener noreferrer">Open editor in a new tab</a></p></article>
 <nav><button id="home">Home</button><button id="photos">Photos</button><button id="search">Search</button></nav>
 <nav id="arrows" hidden><button id="left" aria-label="Move left">←</button><button id="select">OK</button><button id="right" aria-label="Move right">→</button></nav>
+<p id="guide" hidden>← → &nbsp; Choose &nbsp; · &nbsp; Enter &nbsp; Open &nbsp; · &nbsp; Esc &nbsp; Back</p>
 <button id="show" hidden>Type on phone · Show QR</button>
 </div></section>
 <form id="entry" hidden><small id="target"></small><h1>Type on TV</h1><label>Search text<input id="phrase" autocomplete="off" required maxlength="1000"></label>

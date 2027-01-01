@@ -82,3 +82,7 @@ python3 tests/e2e/speech/browser.py /tmp/sofahelm-lab es /path/to/synthetic-es.w
 ```
 
 A passing test establishes draft delivery, cancellation, track shutdown and corrected text insertion. It does not certify accuracy. With synthetic English and Spanish fixtures on the development host, Whisper base recognized a short English phrase but misheard the Spanish show title. Quantized Small improved the title without getting it fully correct. Do not generalize from these two samples.
+
+### Local slideshow
+
+In the TV window, choose one or more local files. Open Photos to advance every ten seconds. Left and Right browse the selection, and Space toggles pause. When the browser is offline, pressing Home hides the picture locally. Reconnection leaves it hidden until you explicitly return the remote to Home. This safeguard applies to the loaded browser simulation only. It does not power the panel or recover a stopped graphical session.
