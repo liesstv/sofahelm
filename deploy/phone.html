@@ -114,6 +114,10 @@ section button:nth-child(7) svg{width:24px}
 #kidTitles span{font-size:12px;color:#fff9}
 #kidTabs [aria-pressed=true]{background:#91efcf;color:#102630}
 #kidNote{font-size:14px;color:#dbe9f1}
+#library{width:min(94vw,470px);height:86dvh;border-radius:22px;color:var(--ink);background:#142733;border:1px solid var(--line)}
+#library::backdrop{background:#071019df}
+#recordList button{display:block;text-align:left;margin-top:8px}
+#recordList small{display:block;margin-top:6px;letter-spacing:.04em}
 </style>
 <header><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="4" width="28" height="21" rx="6"/><path d="M10 29h12M12 10l9 5-9 5z"/></svg><div><small>SOFAHELM</small><h1>Living room</h1></div></header>
 <output aria-live="polite">Connecting…</output>
@@ -167,6 +171,8 @@ section button:nth-child(7) svg{width:24px}
 <div id="marks"><span id="target"></span><span id="duration"></span></div>
 <input type="range" id="slider" aria-label="Playback position" min="0" step="1">
 <div class="line"><button id="cancelJump">Cancel</button><button id="jump">Seek</button></div></dialog>
+<div id="musicTools" hidden><div class="line"><button id="albums">Albums</button><button data-key="MusicFrame">Show photos</button><button data-key="ReturnApp">Show music</button></div></div>
+<dialog id="library"><button id="closeAlbums">Close</button><h2>Choose an album</h2><input id="albumFilter" type="search" placeholder="Artist or album"><div id="recordList"></div></dialog>
 <button hidden id="shuffleMusic" data-key="MusicShuffle">Shuffle music</button><div id="identity" hidden><button id="switch">Switch user</button>
 <p>Choose single sign-on on the TV. At the passkey prompt, choose another device and scan its code with your phone. Bluetooth must be on. Never send a password through the remote.</p></div>
 <details><summary>Touchpad &amp; keyboard</summary>
@@ -484,6 +490,11 @@ document.querySelector('#private').onclick=()=>{dismissed=requestId;unlock.close
 setInterval(()=>{if(enrolled||unlock.open)approvalStatus()},3000)
 function account(app){
  el("channelBar").hidden=true
+ el('musicTools').hidden=app!=='Music'
+ for(const b of controls.querySelectorAll('button[data-key]')){
+  if(!['Next','Previous','PlayPause'].includes(b.dataset.key))continue
+  b.textContent=app==='Music'?({Previous:'Previous track',Next:'Next track',PlayPause:'Play / pause'})[b.dataset.key]:({Previous:'Previous',Next:'Next',PlayPause:'Play / pause'})[b.dataset.key]
+ }
  el("shuffleMusic").hidden=!["Music","Jellyfin"].includes(app)
  tools.hidden=app!=="Games"
  deviceList.hidden=true
@@ -552,7 +563,26 @@ function send(action,text=''){
  pendingArrow=null
  queue=queue.then(()=>deliver(action,text))
 }
+let records=[]
+el('albums').onclick=()=>send('Albums')
+el('closeAlbums').onclick=()=>el('library').close()
+function showAlbums(){
+ const list=el('recordList'),term=el('albumFilter').value.toLowerCase()
+ list.replaceChildren()
+ for(const [id,item] of records){
+  if(!(item.name+' '+item.artist).toLowerCase().includes(term))continue
+  const b=document.createElement('button'),artist=document.createElement('small')
+  b.textContent=item.name;artist.textContent=item.artist;b.append(artist)
+  b.onclick=()=>{el('library').close();out.textContent='Opening '+item.name+'…';send('PlayAlbum',id)}
+  list.append(b)
+ }
+ if(!list.children.length)list.textContent='No matching albums.'
+}
+el('albumFilter').oninput=showAlbums
 async function deliver(action,text){
+ if(sessionStorage.getItem('activeSite')==='Music'){
+  action=({Previous:'TrackPrev',Next:'TrackNext',PlayPause:'TrackPause'})[action]||action
+ }
  const service={Search:'Viki',NetflixSearch:'Netflix',JellyfinSearch:'Jellyfin'}[action]
  try{
  const photo=['FavoritePhoto','PrepareArchive','ArchivePhoto','ReviewPhoto'].includes(action)
@@ -560,6 +590,15 @@ async function deliver(action,text){
  if(photo)status.textContent='Checking the current photo…'
  if(action==='Music')out.textContent='Opening Jellyfin Music…'
  const r=await post('/control',key,{action,text})
+ if(action==='Albums'){
+  if(!r.ok){out.textContent='Sign in as the music library owner to browse albums.';return}
+  records=Object.entries((await r.json()).albums)
+  el('albumFilter').value='';showAlbums();el('library').showModal();return
+ }
+ if(['TrackPrev','TrackNext','TrackPause','MusicFrame','PlayAlbum'].includes(action)){
+  out.textContent=r.ok?({TrackPrev:'Previous track',TrackNext:'Next track',TrackPause:'Play / pause',MusicFrame:'Music with photos',PlayAlbum:'Playing album'})[action]:'Could not find the music control. Open Music and start a track.'
+  return
+ }
  if(action==='Music'&&!r.ok){view(true);account('Music');out.textContent='Music did not open. Check the TV for sign-in or retry.';return}
  if(action==='MusicShuffle'){
   out.textContent=r.ok?'Shuffling in Jellyfin':'Open Music and wait for the library to load, then try Shuffle.'

@@ -143,6 +143,17 @@ Chromium storage. Amazon authentication is separate from Zitadel. Set Prime
 to the Prime Video site and Nebula to its /login/scan route. Nebula uses a
 dedicated saved profile. Keep account secrets out of inventories.
 
+Jellyfin and Music must use the same scheme, hostname and port to reuse
+the TV login. Opening Jellyfin on the TV requests owner approval. The
+signed-in owner can launch directly from the remote. Guest sessions stay
+isolated. The phone and TV have separate browser sessions.
+
+For album selection, supply a private /etc/sofahelm-music.json on the hub
+with a server ID under "server" and an "albums" object mapping each 32-digit
+lowercase hexadecimal album ID to an object with "name" and "artist" strings.
+Refresh this snapshot after library changes. Show photos keeps Music running
+and leaves the remote transport buttons assigned to the music queue.
+
 Channel surf is available to the owner. It rotates services using links in
 the room history plus an optional list of Jellyfin movies stored as
 /etc/sofahelm-channels.json. Each entry has app, title and route. Jellyfin

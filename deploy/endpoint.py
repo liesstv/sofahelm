@@ -67,7 +67,8 @@ profile_mode = False
 
 
 def stop_player():
-    global player,game_room,suspended,paused_media,saved_app
+    global player,game_room,suspended,paused_media,saved_app,music_mode
+    music_mode=False
     suspended=paused_media=saved_app=False
     if game_room:
         game_room = None
@@ -480,7 +481,7 @@ def frame_key(name):
     return True
 
 
-def active_browser():
+def active_browser(background=False):
     # Chromium creates its own app scope. Check the live MainPID before
     # trusting that window, without granting access to unrelated browsers.
     main_pid = subprocess.run(
@@ -496,7 +497,7 @@ def active_browser():
             return False
 
     return next((w for app in Atspi.get_desktop(0) if owns(app.get_process_id())
-                  for w in app if w.get_state_set().contains(Atspi.StateType.ACTIVE)), None)
+                  for w in app if w.get_state_set().contains(Atspi.StateType.ACTIVE) or (background and w.get_role_name()=="frame")), None)
 
 
 def jelly_play(window, check_only=False, focus=False):
@@ -689,6 +690,59 @@ def music_ready(generation, finish, attempts=20):
     return False
 
 
+music_mode = False
+
+
+def music_button(classes):
+    if not player or current_app!="Jellyfin":
+        return False
+    browser=active_browser(background=music_mode)
+    for doc in recent.descendants(browser,[220]):
+        if doc.get_role_name()!="document web":
+            continue
+        uri=doc.get_document_attributes().get("URI","")
+        if urlsplit(uri)[:2]!=urlsplit(sites["Jellyfin"])[:2]:
+            continue
+        for node in recent.descendants(doc,[2200]):
+            if node.get_role_name() not in ("button","push button"):
+                continue
+            if classes.intersection(node.get_attributes().get("class","").split()) and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                return node.do_action(0)
+    return False
+
+
+def music_frame():
+    global suspended,paused_media
+    if not player or not music_mode or current_app!="Jellyfin":
+        return False
+    if not suspended:
+        suspended=True
+        paused_media=False
+        show_home(True)
+        window.present()
+        GLib.timeout_add(700,ensure_frame)
+    return True
+
+
+def album_ready(generation,finish,photos,attempts=17):
+    if not player or launch_generation!=generation:
+        finish(False)
+        return False
+    try:
+        if music_button({"btnPlay","btnPlayAll"}):
+            if photos:
+                GLib.timeout_add(1000,lambda: (music_frame(),False)[1] if launch_generation==generation else False)
+            finish(True)
+            return False
+    except (GLib.Error,OSError):
+        pass
+    if attempts>1:
+        GLib.timeout_add(650,album_ready,generation,finish,photos,attempts-1)
+    else:
+        finish(False)
+    return False
+
+
 def music_shuffle():
     if not player or suspended or current_app!="Jellyfin":
         return False
@@ -797,7 +851,7 @@ def press(name, text):
             return True
         if name=="PlayPause":
             return send_input("MediaToggle")
-    if current_app == "Lingopie" and name in ("Left","Right","Up","Down","Select"):
+    if current_app in ("Prime","Lingopie") and name in ("Left","Right","Up","Down","Select"):
         return send_input(name, text)
     if navigate(browser_window, name):
         return True
@@ -924,6 +978,13 @@ def start_sso(generation, remaining=12):
                 url = urlsplit(attrs.get("DocURL") or attrs.get("URI", ""))
                 if url.scheme != "https" or url[:2] != urlsplit(sites[current_app])[:2]:
                     continue
+                if current_app=="Nebula":
+                    if url.path=="/login":
+                        for link in recent.descendants(doc,[450]):
+                            if link.get_role_name()=="link" and link.get_name()=="Scan a code":
+                                link.do_action(0)
+                                return False
+                    continue
                 login = {"Games":"/login", "Photos":"/auth/login", "Jellyfin":"/web"}
                 if url.path.rstrip("/") != login[current_app]:
                     continue
@@ -965,12 +1026,12 @@ def login_extension(member):
 launch_generation = 0
 
 
-def dispatch(name, text="", route="", finish=None, resume="", approved=False, member=None):
-    global current_app, current_origin, last_media, game_room, saved_app
+def dispatch(name, text="", route="", finish=None, resume="", approved=False, member=None, from_launcher=False):
+    global current_app, current_origin, last_media, game_room, saved_app, music_mode
     card_cache.clear()
     global player, profile_mode, netflix, command_number, watch
     command_number += 1
-    if name in ("Games","Photos","Watch","Lingopie","Nebula","Prime","Music") and not approved:
+    if (name in ("Games","Photos","Watch","Lingopie","Nebula","Prime","Music") or (name=="Jellyfin" and from_launcher)) and not approved and not member:
         requested_routes[name]=route
         if agent_link:
             loop,ws=agent_link
@@ -978,7 +1039,10 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
             caption.set_text("Approve on your enrolled phone")
         return False
     if name in ("Home", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"):
-        stop_player()
+        if music_mode and name in ("Frame","Sequence","Shuffle","Moments"):
+            music_frame()
+        else:
+            stop_player()
         if name in ("Sequence", "Shuffle", "Moments"):
             frame.mode = name
             frame.history.clear()
@@ -992,7 +1056,8 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
         url = {"Netflix": "https://www.netflix.com/browse", "Viki": "https://www.viki.com/", **sites}.get(name)
         if name=="Nebula" and not route and urlsplit(url).hostname=="nebula.tv":
             url="https://nebula.tv/login/scan"
-        if name=="Music":name="Jellyfin"
+        is_music=name=="Music"
+        if is_music:name="Jellyfin"
         search_choices.clear()
         current_app = {"Search":"Viki", "NetflixSearch":"Netflix", "JellyfinSearch":"Jellyfin"}.get(name, name)
         last_media = None
@@ -1008,6 +1073,7 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
             url = "https://www.viki.com/search?" + urlencode({"q": text})
         current_origin = url
         stop_player()
+        music_mode=is_music
         frame.active = False
         watch = name == "Watch"
         netflix = profile_mode = name in ("Netflix", "NetflixSearch")
@@ -1018,7 +1084,9 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
             properties = ["--property=RuntimeDirectory=sofahelm-private",
                           "--property=RuntimeDirectoryMode=0700"]
             extensions=[]
-            if name=="Lingopie":
+            if name=="Prime":
+                extensions=["--load-extension=/usr/local/lib/sofahelm/prime"]
+            elif name=="Lingopie":
                 extensions=["--load-extension=/usr/local/lib/sofahelm/lingopie"]
             elif member and name not in ("Nebula","Prime"):
                 extensions=[login_extension(member)]
@@ -1029,7 +1097,7 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
                 properties=[]
             browser = [shutil.which("chromium-browser") or "/usr/bin/chromium",
                        "--user-data-dir=" + str(profile), "--no-first-run",
-                       *extensions, *([] if approved or member or name=="Lingopie" else ["--incognito"]), "--password-store=basic", "--disable-sync",
+                       *extensions, *([] if approved or member or name in ("Lingopie","Prime") else ["--incognito"]), "--password-store=basic", "--disable-sync",
                        "--disable-notifications", "--no-default-browser-check",
                        "--force-renderer-accessibility", "--force-device-scale-factor=1.5",
                        "--ozone-platform=wayland", "--kiosk", url]
@@ -1040,7 +1108,7 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
                         "--property=StandardError=null", *properties, *browser], check=True, timeout=4)
         player = True
         saved_app=bool(approved or member)
-        if current_app in ("Photos","Games","Jellyfin"):
+        if current_app in ("Photos","Games","Jellyfin","Nebula"):
             GLib.timeout_add(1000, start_sso, launch_generation)
         if name == "Games":
             game_room = secrets.token_hex(12)
@@ -1104,6 +1172,9 @@ def recovery_check():
     if absent and not player and kids_grid and stack.get_visible_child()==kids_grid:
         show_home(True)
     if absent and player and not suspended and not window.is_active():
+        if music_mode:
+            music_frame()
+            return True
         try:
             paused_media=recent.timeline(current_app,current_origin,"HoldPlayback")
         except (GLib.Error,OSError,ValueError):
@@ -1128,7 +1199,7 @@ def return_to_app():
         except (GLib.Error,OSError,ValueError):
             pass
         paused_media=False
-    return {"opened":current_app}
+    return {"opened":"Music" if music_mode else current_app}
 
 
 def set_absent(value):
@@ -1220,8 +1291,21 @@ async def run_agent():
                                 action = event["action"]
                                 text = event.get("text", "")
                                 member = event.get("member")
+                                if action=="PlayAlbum":
+                                    photos=music_mode and suspended
+                                    dispatch("Music",route=text,approved=True,member=member)
+                                    GLib.timeout_add(1500,album_ready,launch_generation,finish,photos)
+                                    deferred=True
+                                    return False
+                                if action=="MusicFrame":
+                                    ok=music_frame()
+                                    return False
+                                if action in ("TrackNext","TrackPrev","TrackPause"):
+                                    classes={"TrackNext":"nextTrackButton","TrackPrev":"previousTrackButton","TrackPause":"playPauseButton"}
+                                    ok=music_mode and music_button({classes[action]})
+                                    return False
                                 if action=="MusicShuffle":
-                                    ok=music_shuffle()
+                                    ok=music_button({"btnShuffleQueue"}) if music_mode and suspended else music_shuffle()
                                     return False
                                 if action=="ChannelList":
                                     ok=[i for i in recent.items if i["app"] in ("Netflix","Viki","Watch","Nebula","Lingopie") and i.get("route")]
@@ -1248,12 +1332,12 @@ async def run_agent():
                                     return False
                                 if action=="ReturnApp":
                                     if suspended and saved_app:
-                                        ok={"locked":current_app}
+                                        ok={"locked":"Music" if music_mode else current_app}
                                     else:
                                         ok=return_to_app()
                                     return False
                                 if action=="OpenSaved" and text in ("Games","Watch","Photos","Lingopie","Nebula","Jellyfin","Prime","Music"):
-                                    if suspended and saved_app and current_app==text:
+                                    if suspended and saved_app and ("Music" if music_mode else current_app)==text:
                                         return_to_app()
                                     else:
                                         dispatch(text,route=requested_routes.pop(text,""),approved=True,member=member)
@@ -1286,7 +1370,7 @@ async def run_agent():
                                     ok = frame.archived(text)
                                     return False
                                 if action in ("Timeline", "SeekTo", "SeekBack", "SeekForward"):
-                                    if player and not suspended and not window.is_active():
+                                    if player and ((not suspended and not window.is_active()) or music_mode):
                                         try:
                                             ok = recent.timeline(current_app, current_origin, action, text)
                                         except (OSError, GLib.Error, ValueError):
@@ -1350,7 +1434,7 @@ def activate(app):
     for index, name in enumerate(actions):
         button = Gtk.Button(label={"Prime":"Prime Video","Photos": "Immich", "VolumeDown": "Volume −", "VolumeUp": "Volume +"}.get(name, name))
         button.set_size_request(310 if columns == 3 else 364, 144 if index < 6 else 104)
-        button.connect("clicked", lambda _, n=name: dispatch(n))
+        button.connect("clicked", lambda _, n=name: dispatch(n, from_launcher=True))
         button.add_css_class("tile-" + name)
         buttons.append(button)
         grid.attach(button, index % columns, index // columns, 1, 1)

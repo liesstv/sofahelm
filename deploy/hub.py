@@ -324,6 +324,22 @@ async def control(request):
             approvals.ask(result["locked"])
             result=json.loads(approvals.status(request).body)|{"locked":result["locked"]}
         return web.json_response(result,headers={"Cache-Control":"no-store"})
+    if action in ("Albums","PlayAlbum"):
+        if not identity.enrolled(request):
+            raise web.HTTPForbidden()
+        library=json.loads(Path("/etc/sofahelm-music.json").read_text())
+        if action=="Albums":
+            return web.json_response({"albums":library["albums"]},headers=identity.headers)
+        if text not in library["albums"] or not re.fullmatch("[0-9a-f]{32}",text):
+            raise web.HTTPBadRequest()
+        route="/web/#/details?id="+text+"&serverId="+library["server"]
+        if not await agent_request("PlayAlbum",route,owner_login(request)):
+            raise web.HTTPConflict()
+        return web.Response(status=204)
+    if action in ("MusicFrame","TrackNext","TrackPrev","TrackPause"):
+        if not await agent_request(action):
+            raise web.HTTPConflict()
+        return web.Response(status=204)
     if action=="MusicShuffle":
         if not await agent_request("MusicShuffle"):
             raise web.HTTPConflict()

@@ -1,5 +1,6 @@
 // Lingopie renders show cards as non-focusable sections.
 let chosen
+let lastArrow=0
 function clearTile() {
   chosen?.removeAttribute('data-sofa-focus')
   chosen = null
@@ -29,6 +30,8 @@ addEventListener('keydown', e => {
     return
   }
   if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return
+  if (e.repeat&&performance.now()-lastArrow<115){e.preventDefault();return}
+  lastArrow=performance.now()
   const tiles = Array.from(document.querySelectorAll('.swiper-slide .movie, .swiper-slide .content, header button, .header button'))
     .map(node => {
       const r = node.getBoundingClientRect()
@@ -64,7 +67,8 @@ addEventListener('keydown', e => {
   chosen.tabIndex=-1
   chosen.setAttribute('data-sofa-focus','')
   chosen.focus({preventScroll:true})
-  chosen.scrollIntoView({block:'nearest',inline:'nearest'})
+  const bounds=chosen.getBoundingClientRect()
+  if(bounds.top<75||bounds.bottom>innerHeight||bounds.left<0||bounds.right>innerWidth)chosen.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
 }, true)
 
 

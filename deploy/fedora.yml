@@ -113,6 +113,12 @@
         src: frame.py
         dest: /usr/local/lib/sofahelm/frame.py
         mode: '0644'
+    - name: Install Prime Video TV keyboard navigation
+      ansible.builtin.copy:
+        src: prime/
+        dest: /usr/local/lib/sofahelm/prime/
+        mode: "0644"
+        directory_mode: "0755"
     - name: Install Lingopie TV keyboard navigation
       ansible.builtin.copy:
         src: lingopie/

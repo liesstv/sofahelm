@@ -14,6 +14,8 @@ with sync_playwright() as pw:
                 action = route.request.post_data_json["action"]
                 if action == "ApprovalStatus":
                     return route.fulfill(json=dict(member=name, enrolled=bool(name)))
+                if action == "Albums":
+                    return route.fulfill(json={"albums": {"a"*32: {"name":"Autumn", "artist":"Sample"}}})
                 if action == "KidsCatalog":
                     return route.fulfill(json=dict(items=[]))
                 return route.fulfill(status=204)
@@ -40,5 +42,14 @@ with sync_playwright() as pw:
         assert p.get_by_role("button", name="Music",exact=True).is_visible()
         assert p.get_by_role("button", name="Prime Video",exact=True).is_visible()
         assert p.get_by_role("button", name="Nebula",exact=True).is_visible()
+        if name:
+            p.get_by_role("button", name="Music", exact=True).click()
+            p.click("#albums")
+            p.fill("#albumFilter", "sample")
+            with p.expect_request(lambda r: r.url.endswith("/control") and r.post_data_json["action"] == "PlayAlbum") as req:
+                p.click("#recordList button")
+            assert req.value.post_data_json["text"] == "a"*32
+            p.click('[data-key="MusicFrame"]')
+            assert p.is_visible("#musicTools")
         p.close()
     browser.close()
