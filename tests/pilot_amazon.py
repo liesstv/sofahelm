@@ -27,3 +27,21 @@ with sync_playwright() as pw:
         assert page.evaluate("count") == expected
         page.close()
     browser.close()
+
+with sync_playwright() as pw:
+    browser=pw.chromium.launch()
+    page=browser.new_page()
+    page.route("**/*",lambda r:r.fulfill(content_type="text/html",body="""
+    <button aria-label="Close" onclick="window.wrong=true"></button>
+    <div role="dialog" aria-label="Payment"><button onclick="window.wrong=true">Close</button></div>
+    <div id="outer" role="dialog"></div>"""))
+    page.goto("https://music.amazon.com/")
+    page.add_script_tag(path="deploy/prime/music.js")
+    page.evaluate("""()=>document.querySelector('#outer').innerHTML=`
+      <div role="dialog" aria-labelledby="offer" id="trial"><h2 id="offer">$0.00 for 3 Months</h2>
+      <button onclick="window.wrong=true">Subscribe</button>
+      <div role="button" aria-label="Close" onclick="this.parentElement.remove()">×</div></div>`""")
+    page.wait_for_selector("#trial",state="detached",timeout=3000)
+    assert not page.evaluate("Boolean(window.wrong)")
+    assert page.locator("[role=dialog]").count()==2
+    browser.close()
