@@ -292,6 +292,12 @@ def owner_login(request, app="Jellyfin"):
     return provider_hint(owner,app)
 
 
+def shared_access(request, app):
+    person = identity.profile(request) or {}
+    return (app in ("Prime", "AmazonMusic", "Lingopie", "Nebula")
+            and person.get("role") == "member" and app in person.get("shared_apps", []))
+
+
 async def open_saved(selected, request):
     if selected not in approvals.protected:
         raise web.HTTPForbidden()
@@ -299,7 +305,9 @@ async def open_saved(selected, request):
     for seat in list(seats.values()):
         await seat.close()
     guests.clear()
-    if not await agent_request("OpenSaved", selected, owner_login(request,selected)):
+    shared = shared_access(request, selected)
+    hint = provider_hint(identity.profile(request), selected) if shared else owner_login(request,selected)
+    if not await agent_request("OpenShared" if shared else "OpenSaved", selected, hint):
         raise web.HTTPConflict()
 
 
@@ -379,7 +387,10 @@ async def surf(request, direction):
         previous=history[-1]["app"] if history else ""
         played=identity.channel_history(member["id"])
         pick=pick_channel(pools,played,previous)
-    if not await agent_request("Channel",json.dumps(pick),owner_login(request,pick["app"])):
+    hint = owner_login(request,pick["app"])
+    if pick["app"]=="Viki" and member.get("subtitles") in ("en","es"):
+        hint={"subtitles":member["subtitles"]}
+    if not await agent_request("Channel",json.dumps(pick),hint):
         raise web.HTTPConflict()
     if not going_back:
         history.append(pick)
@@ -411,7 +422,7 @@ async def control(request):
         result=await agent_request("ReturnApp")
         if not isinstance(result,dict):raise web.HTTPConflict()
         if result.get("locked"):
-            if identity.enrolled(request):
+            if identity.enrolled(request) or shared_access(request, result["locked"]):
                 await open_saved(result["locked"],request)
                 return web.json_response({"opened": result["locked"]}, headers=identity.headers)
             approvals.ask(result["locked"])
@@ -469,9 +480,9 @@ async def control(request):
     if action=="SignOut":return identity.signout(request)
     if action=="ApprovalStatus":return approvals.status(request)
     if action in approvals.protected:
-        if identity.enrolled(request):
+        if identity.enrolled(request) or shared_access(request, action):
             await open_saved(action,request)
-            manual=any(action in apps for apps in identity.sources.values()) and not owner_login(request,action)
+            manual=any(action in apps for apps in identity.sources.values()) and not (provider_hint(identity.profile(request),action) if shared_access(request,action) else owner_login(request,action))
             return web.Response(status=204,headers={"X-SofaHelm-Entry":"manual" if manual else "auto"})
         person=identity.profile(request)
         if person and any(action in apps for apps in identity.sources.values()):
@@ -492,7 +503,7 @@ async def control(request):
         return web.json_response({"opened":selected},headers={"Cache-Control":"no-store"})
     if action == "InvitePlayer":
         return await game_invite()
-    if action not in ("FullVideo","FrameSettings","SaveFrame","Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
+    if action not in ("SubEnglish","SubSpanish","FullVideo","FrameSettings","SaveFrame","Games","Pads","PairPad","ScanPads","DismissInvite","Timeline", "SeekTo", "SeekBack", "SeekForward", "FavoritePhoto", "PrepareArchive", "ArchivePhoto", "Recent", "Resume", "JellyfinRecent", "Netflix", "NetflixSearch", "Viki", "Home", "VolumeUp", "VolumeDown", "JellyfinSearch",
                       "Up", "Down", "Left", "Right", "Select", "Next", "Previous", "Back", "Escape", "PlayPause", "Mute", "Type", "Move", "Click", "Backspace", "Search", "Jellyfin", "Photos", "Watch", "SwitchJellyfin", "SwitchWatch", "SwitchNebula", "SwitchMusic", "SwitchAmazonMusic", "SwitchPrime", "SwitchPhotos", "SwitchGames","SwitchLingopie", "Frame", "Launcher", "Sequence", "Shuffle", "Moments") or not isinstance(text, str) or len(text) > 160:
         raise web.HTTPBadRequest()
     if action == "Type" and (not text.isprintable() or len(text) > 80):
@@ -512,7 +523,13 @@ async def control(request):
         guests.clear()
     if action in ("FavoritePhoto", "PrepareArchive", "ArchivePhoto", "ReviewPhoto"):
         return await photo_action(session_id(bearer[7:]), action, text)
-    if action in ("Jellyfin","JellyfinSearch","JellyfinRecent","Resume"):
+    if action in ("Viki","Search","Resume"):
+        language=(identity.profile(request) or {}).get("subtitles")
+        hint=owner_login(request) if action=="Resume" else None
+        if language in ("es","en"):
+            hint={**(hint or {}),"subtitles":language}
+        result=await agent_request(action,text,hint)
+    elif action in ("Jellyfin","JellyfinSearch","JellyfinRecent"):
         result = await agent_request(action, text, owner_login(request))
     else:
         result = await agent_request(action, text)

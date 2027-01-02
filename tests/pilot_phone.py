@@ -40,6 +40,12 @@ with sync_playwright() as pw:
     p.goto("https://room.invalid/#test")
     p.click("#asGuest",timeout=3000)
     p.get_by_text("Paired for this session").wait_for(timeout=3000)
+    p.get_by_role("button",name="Viki",exact=True).click(timeout=3000)
+    for action in ("SubSpanish","SubEnglish"):
+        p.click(f'[data-key="{action}"]',timeout=3000)
+        p.wait_for_timeout(200)
+        assert action in events
+    p.click("#apps")
     p.click("#remote")
     assert p.inner_text("#apps") == "Home"
     assert not p.is_visible("#photoActions")

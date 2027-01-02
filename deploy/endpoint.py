@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """GNOME pilot. Remote access is restricted to an authenticated SSH tunnel."""
 import asyncio
+import time
 import json
 from urllib.parse import urlencode, quote
 import aiohttp
@@ -173,6 +174,9 @@ def browser_cards(window):
     return cards
 
 
+netflix_row = []
+
+
 def navigate(frame, key):
     """Choose a visible target in the requested direction within the active page."""
     if key not in ("Left", "Right", "Up", "Down"):
@@ -196,6 +200,17 @@ def navigate(frame, key):
                     obj.scroll_to(Atspi.ScrollType.ANYWHERE)
                 return True
     state = Atspi.StateType
+    if netflix and netflix_row and key in ("Left", "Right"):
+        row, index, deadline = netflix_row
+        dest = index + (1 if key == "Right" else -1)
+        if time.monotonic() < deadline and 0 <= dest < len(row):
+            try:
+                if row[index].get_state_set().contains(state.FOCUSED) and row[dest].grab_focus():
+                    netflix_row[1] = dest
+                    return True
+            except GLib.Error:
+                pass
+    netflix_row.clear()
     targets = []
     scanned = 0
     tiles = []
@@ -291,7 +306,11 @@ def navigate(frame, key):
                 step = 1 if key == "Right" else -1
                 peers = [v for v in tiles if abs(v[2]-y) < 30 and step*(v[1]-x) > 5]
                 if peers:
-                    return min(peers, key=lambda v: abs(v[1]-x))[0].grab_focus()
+                    target = min(peers, key=lambda v: abs(v[1]-x))[0]
+                    if netflix:
+                        row = [v[0] for v in sorted(tiles, key=lambda v:v[1]) if abs(v[2]-y)<30]
+                        netflix_row[:] = [row, row.index(target), time.monotonic()+4]
+                    return target.grab_focus()
                 edge = [v for v in targets if v[4] == "button" and abs(v[2]-y) < 30 and step*(v[1]-x)>5]
                 return edge[0][0].grab_focus() if edge else True
             else:
@@ -939,6 +958,78 @@ def nebula_fullscreen(browser, route):
     return False
 
 
+subtitle_language = ""
+subtitle_attempt = None
+
+
+def viki_document():
+    if current_app != "Viki" or suspended or not player:
+        return
+    for node in recent.descendants(active_browser(), [350]):
+        if node.get_role_name() != "document web" or not node.get_state_set().contains(Atspi.StateType.SHOWING):
+            continue
+        url = urlsplit(node.get_document_attributes().get("DocURL", ""))
+        if url.scheme == "https" and url.hostname == "www.viki.com" and url.path.startswith("/videos/"):
+            return node, url.path
+
+
+def subtitles(language, finish=None):
+    global subtitle_attempt
+    page = viki_document()
+    if not page or language not in ("es", "en"):
+        if finish:
+            finish(False)
+        return
+    doc, path = page
+    token = (launch_generation, path, language)
+    if not finish and subtitle_attempt == token:
+        return
+    subtitle_attempt = token
+    label = "Español" if language == "es" else "English"
+
+    def step(stage):
+        try:
+            live = viki_document()
+            if not live or live[1] != path or subtitle_attempt != token:
+                return False
+            if stage == 0:
+                button = next((n for n in recent.descendants(live[0], [450])
+                               if n.get_role_name()=="button" and n.get_name()=="Select subtitles"), None)
+                if not button:
+                    return False
+                rect = button.get_extents(Atspi.CoordType.WINDOW)
+                view = live[0].get_extents(Atspi.CoordType.WINDOW)
+                dx = rect.x + rect.width//2 - view.x - view.width
+                dy = rect.y + rect.height//2 - view.y - view.height
+                send_input("Move", json.dumps([dx, dy]))
+                GLib.timeout_add(480, choose, 1)
+                return None
+            nodes = list(recent.descendants(live[0], [450]))
+            if not any(n.get_role_name()=="button" and n.get_name()=="Subtitle Appearance" for n in nodes):
+                return False
+            for n in nodes:
+                if n.get_role_name()=="list item" and (n.get_name() or "").split()[:1]==[label]:
+                    if any(c.get_role_name()=="image" for c in n):
+                        return True
+                    return bool(n.do_action(0))
+        except GLib.Error:
+            pass
+        return False
+
+    def choose(stage):
+        ok = step(stage)
+        if ok is None:
+            return False
+        if subtitle_attempt == token:
+            send_input("Move", "[-360,-180]")
+        if finish:
+            finish(bool(ok))
+        return False
+
+    send_input("Move", "[8000,8000]")
+    GLib.timeout_add(180, choose, 0)
+
+
 def monitor():
     global last_media, expanded_nebula
     if player and current_app in ("Netflix", "Viki", "Watch", "Nebula", "Lingopie", "Prime"):
@@ -950,6 +1041,8 @@ def monitor():
                 target=(launch_generation,media[1])
                 if target!=expanded_nebula and nebula_fullscreen(active_browser(),media[1]):
                     expanded_nebula=target
+            if current_app=="Viki" and subtitle_language and not suspended and (media or last_media):
+                subtitles(subtitle_language)
             if media and media != last_media:
                 recent.remember(current_app, *media)
                 last_media = media
@@ -1078,8 +1171,12 @@ launch_generation = 0
 
 
 def dispatch(name, text="", route="", finish=None, resume="", approved=False, member=None, from_launcher=False, hint=None):
-    global current_app, current_origin, last_media, game_room, saved_app, music_mode
+    global current_app, current_origin, last_media, game_room, saved_app, music_mode, subtitle_language
+    if name in ("Viki","Search"):
+        subtitle_language = (member or {}).get("subtitles","")
+        member = None
     card_cache.clear()
+    netflix_row.clear()
     global player, profile_mode, netflix, command_number, watch
     command_number += 1
     if (name in ("Games","Photos","Watch","Lingopie","Nebula","Prime","AmazonMusic","Music") or (name=="Jellyfin" and from_launcher)) and not approved and not member:
@@ -1144,7 +1241,7 @@ def dispatch(name, text="", route="", finish=None, resume="", approved=False, me
                 extensions=[login_extension(hint)]
             if approved or member:
                 # Reuse the existing owner Games profile as the shared SSO cookie store.
-                profile=pathlib.Path.home()/".local/state/sofahelm/profiles"/(name if name in ("Lingopie","Nebula") else "Games")
+                profile=pathlib.Path.home()/".local/state/sofahelm/profiles"/("Amazon" if name in ("Prime","AmazonMusic") else name if name in ("Lingopie","Nebula") else "Games")
                 profile.mkdir(mode=0o700, parents=True,exist_ok=True)
                 properties=[]
             browser = [shutil.which("chromium-browser") or "/usr/bin/chromium",
@@ -1343,6 +1440,13 @@ async def run_agent():
                                 action = event["action"]
                                 text = event.get("text", "")
                                 member = event.get("member")
+                                if action in ("SubEnglish","SubSpanish"):
+                                    if current_app=="Viki":
+                                        global subtitle_language
+                                        subtitle_language = "es" if action=="SubSpanish" else "en"
+                                        subtitles(subtitle_language,finish)
+                                        deferred=True
+                                    return False
                                 if action=="OpenTemporary" and text in ("Games","Watch","Photos","Jellyfin","Prime","AmazonMusic","Music"):
                                     dispatch("Switch"+text,hint=member)
                                     ok=True
@@ -1369,7 +1473,7 @@ async def run_agent():
                                 if action=="Channel":
                                     item=json.loads(text)
                                     if item["app"] in ("Jellyfin","Netflix","Viki","Watch","Nebula","Lingopie","Prime") and item["route"].startswith("/") and not item["route"].startswith("//"):
-                                        dispatch(item["app"],route=item["route"],approved=True,member=member if item["app"] not in ("Netflix","Viki") else None)
+                                        dispatch(item["app"],route=item["route"],approved=True,member=member if item["app"]!="Netflix" else None)
                                         if item["app"] in ("Jellyfin","Netflix"):
                                             GLib.timeout_add(1600,channel_play,launch_generation,item["route"])
                                         ok=True
@@ -1392,7 +1496,7 @@ async def run_agent():
                                     else:
                                         ok=return_to_app()
                                     return False
-                                if action=="OpenSaved" and text in ("Games","Watch","Photos","Lingopie","Nebula","Jellyfin","Prime","AmazonMusic","Music"):
+                                if (action=="OpenShared" and text in ("Prime","AmazonMusic","Nebula","Lingopie")) or action=="OpenSaved" and text in ("Games","Watch","Photos","Lingopie","Nebula","Jellyfin","Prime","AmazonMusic","Music"):
                                     if suspended and saved_app and ("Music" if music_mode else current_app)==text:
                                         return_to_app()
                                     else:
@@ -1453,16 +1557,16 @@ async def run_agent():
                                     item = next((i for i in recent.items if i["id"] == text), None)
                                     if item:
                                         if item["app"] == "Jellyfin":
-                                            dispatch("Jellyfin", finish=finish, resume=item["title"],member=member)
+                                            dispatch("Jellyfin", finish=finish, resume=item["title"],member=member if member and member.get("login") else None)
                                             deferred = True
                                         else:
-                                            dispatch(item["app"], route=item["route"])
+                                            dispatch(item["app"], route=item["route"],member=member if item["app"]=="Viki" else None)
                                             ok = True
                                     return False
                                 if event["action"] in KEYS or event["action"] in ("Move", "Click", "Type"):
                                     ok = press(event["action"], event.get("text", ""))
                                 elif event["action"] in actions + ["Search", "NetflixSearch", "JellyfinSearch", "SwitchAmazonMusic", "SwitchPrime", "SwitchMusic", "SwitchNebula", "SwitchJellyfin", "SwitchWatch", "SwitchGames", "SwitchLingopie", "SwitchPhotos", "Frame", "Launcher", "Sequence", "Shuffle", "Moments"]:
-                                    dispatch(event["action"], event.get("text", ""))
+                                    dispatch(event["action"], event.get("text", ""),member=member)
                                     ok = True
                             finally:
                                 if not deferred:

@@ -46,6 +46,17 @@ class TestHub(AioHTTPTestCase):
             guest = await self.client.post("/control", headers=header(key), json={"action":"Lingopie"})
             self.assertFalse((await guest.json())["enrolled"])
             agent.assert_not_called()
+            member={"role":"member","shared_apps":["Nebula","Jellyfin","AmazonMusic"],"subtitles":"es"}
+            with patch.object(hub.identity,"profile",return_value=member):
+                self.assertFalse(hub.shared_access(None,"Jellyfin"))
+                self.assertFalse(hub.shared_access(None,"Prime"))
+                for app in ("Nebula","Viki"):
+                    response=await self.client.post("/control",headers=header(key),json={"action":app})
+                    self.assertEqual(response.status,204)
+                    if app=="Nebula":
+                        agent.assert_called_with("OpenShared",app,None)
+                    else:
+                        agent.assert_called_with("Viki","",{"subtitles":"es"})
             with patch.object(hub.identity, "enrolled", return_value=True):
                 for app in hub.approvals.protected:
                     direct = await self.client.post("/control", headers=header(key), json={"action":app})

@@ -165,6 +165,7 @@ section button:nth-child(7){--tone:#ffa088}
 <button data-key="Left" aria-label="Left">◀</button><button id="ok" data-key="Select">Select</button><button data-key="Right" aria-label="Right">▶</button>
 <span></span><button data-key="Down" aria-label="Down">▼</button></div>
 <div class="line"><button data-key="Previous">Previous</button><button data-key="PlayPause">Play / pause</button><button data-key="Next">Next</button></div>
+<div class="line" id="vikiSubs" hidden><button data-key="SubEnglish">CC English</button><button data-key="SubSpanish">CC Español</button></div>
 <div class="line" id="seek"><button data-key="SeekBack">↶ 10s</button><button id="scrubOpen">Scrub</button><button data-key="SeekForward">10s ↷</button></div>
 <dialog id="scrub" aria-labelledby="scrubTitle"><h2 id="scrubTitle">Seek to</h2>
 <div id="marks"><span id="target"></span><span id="duration"></span></div>
@@ -535,6 +536,7 @@ unlock.oncancel=()=>document.querySelector('#deny').click()
 document.querySelector('#private').onclick=()=>{dismissed=requestId;unlock.close();send('Switch'+requestApp)}
 setInterval(()=>{if(enrolled||unlock.open)approvalStatus()},3000)
 function account(app){
+ el('vikiSubs').hidden=app!=='Viki'
  el("channelBar").hidden=true
  el('musicTools').hidden=app!=='Music'
  for(const b of controls.querySelectorAll('button[data-key]')){
@@ -599,6 +601,7 @@ async function surf(direction){
 el('surf').onclick=el('channelNext').onclick=()=>surf('next')
 el('channelBack').onclick=()=>surf('back')
 el('channelDone').onclick=()=>el('channelBar').hidden=true
+let resumeApp=""
 function showShelf(search,items){
  view(false);main.hidden=true;shelf.hidden=false
  document.querySelector('#apps').setAttribute('aria-pressed','false')
@@ -610,7 +613,7 @@ function showShelf(search,items){
   const b=document.createElement('button'),label=document.createElement('small')
   label.textContent=item.app+' · '+(search?'Open':'Resume')
   b.append(label,document.createTextNode(item.title))
-  b.onclick=()=>{out.textContent=(search?'Opening ':'Resuming ')+item.title+'…';send('Resume',item.id)}
+  b.onclick=()=>{resumeApp=item.app;out.textContent=(search?'Opening ':'Resuming ')+item.title+'…';send('Resume',item.id)}
   results.append(b)
  }
  if(!items.length)results.textContent='No recent watches on this TV yet.'
@@ -662,6 +665,7 @@ async function deliver(action,text){
  if(action==='Music')out.textContent='Opening Jellyfin Music…'
  if(action==='InvitePlayer'&&!padSocket)startPad(false)
  const r=await post('/control',key,{action,text})
+ if(['SubEnglish','SubSpanish'].includes(action)){out.textContent=r.ok?(action==='SubEnglish'?'English subtitles':'Subtítulos en español'):'Start a Viki episode or check available languages.';return}
  if(action==='Albums'){
   if(!r.ok){out.textContent='Sign in as the music library owner to browse albums.';return}
   records=Object.entries((await r.json()).albums)
@@ -753,7 +757,8 @@ async function deliver(action,text){
   out.textContent=service?'Jellyfin matches for “'+text+'”':data.empty?'Could not read Continue Watching. Check Jellyfin on TV.':'Choose a title to resume.'
   return
  }
- if(action==='Resume'){account('');out.textContent='Opening on TV. Check for a profile or resume prompt.';view(true);return}
+ if(action==='Resume'){account(resumeApp);out.textContent='Opening on TV. Check for a profile or resume prompt.';view(true);return}
+ if(r.ok&&service==='Viki'){account('Viki');view(true)}
  if(service)out.textContent='TV accepted your '+service+' search for “'+text+'”.'
  if(r.ok&&action==='Type')document.querySelector('#type').value=''
  if(r.ok&&launches.includes(action)){
