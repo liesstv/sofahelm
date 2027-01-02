@@ -1687,8 +1687,17 @@ for schema, key, value in [
     ("desktop.screensaver", "lock-enabled", "false"),
 ]:
     subprocess.run(["gsettings", "set", "org.gnome." + schema, key, value])
-if os.environ.get("SOFAHELM_MIRROR") != "1" and any(p.read_text().strip() == "connected" for p in pathlib.Path("/sys/class/drm").glob("card*-HDMI-A-1/status")):
-    subprocess.run(["gdctl", "set", "-L", "--primary", "--scale", os.environ.get("SOFAHELM_HDMI_SCALE","1"), "-M", "HDMI-1"])
+if os.environ.get("SOFAHELM_MIRROR") != "1":
+    for status in sorted(pathlib.Path("/sys/class/drm").glob("card*-HDMI-A-*/status")):
+        try:
+            if status.read_text().strip() != "connected":
+                continue
+        except OSError:
+            continue
+        connector = "HDMI-" + status.parent.name.rsplit("-", 1)[1]
+        if subprocess.run(["gdctl", "set", "-L", "--primary", "--scale",
+                           os.environ.get("SOFAHELM_HDMI_SCALE", "1"), "-M", connector]).returncode == 0:
+            break
 server = ThreadingHTTPServer(("127.0.0.1", port), Remote)
 (runtime / "sofahelm.url").write_text(f"http://127.0.0.1:{port}/#{token}\n")
 threading.Thread(target=server.serve_forever, daemon=True).start()
