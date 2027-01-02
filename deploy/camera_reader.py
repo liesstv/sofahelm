@@ -1,5 +1,6 @@
 """Private Protect adapter. No recording, audio, camera writes or network listener."""
 import asyncio
+import os
 import hashlib
 import http.client
 import io
@@ -242,4 +243,4 @@ def build(cfg):
 
 if __name__=="__main__":
     config=json.loads(Path("/etc/sofahelm-camera.json").read_text())
-    web.run_app(build(config),path="/run/sofahelm-camera/view.sock",access_log=None)
+    web.run_app(build(config),path=os.environ.get("SOFAHELM_CAMERA_SOCKET", "/run/sofahelm-camera/view.sock"),access_log=None)

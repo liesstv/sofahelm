@@ -8,7 +8,7 @@ with sync_playwright() as pw:
 
     def route(r):
         if r.request.url.endswith("/pair"):
-            return r.fulfill(json={"key": "test"})
+            return r.fulfill(json={"key": "second" if "/living/" in r.request.url else "test"})
         if r.request.url.endswith("/control"):
             a = r.request.post_data_json["action"]
             events.append(a)
@@ -94,3 +94,8 @@ with sync_playwright() as pw:
     p.click('[data-key="FavoritePhoto"]')
     p.get_by_text("♥ Saved to Immich Favorites").wait_for(timeout=3000)
     print("scrub, skip, favorite, cancel and confirm passed")
+
+    p.goto("https://room.invalid/living/#second")
+    p.wait_for_function("sessionStorage.getItem('/livingsession') === 'second'", timeout=4000)
+    assert p.evaluate("location.pathname") == "/living/"
+    assert p.evaluate("sessionStorage.getItem('session')") == "test"

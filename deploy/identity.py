@@ -4,11 +4,12 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import secrets
 import sqlite3
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import aiohttp
 from aiohttp import web
@@ -23,7 +24,12 @@ headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
 def settings():
-    return json.loads(config.read_text())
+    cfg = json.loads(config.read_text())
+    prefix = os.environ.get("SOFAHELM_BASE_PATH")
+    if prefix:
+        url = urlsplit(cfg["redirect"])
+        cfg["redirect"] = url._replace(path=prefix + "/oidc/callback").geturl()
+    return cfg
 
 
 def digest(value):
@@ -168,7 +174,7 @@ async def exchange(cfg, code, verifier, nonce):
 
 async def callback(request, rooms):
     def redirect(result):
-        return web.HTTPSeeOther(location="/?login=" + result, headers=headers)
+        return web.HTTPSeeOther(location=os.environ.get("SOFAHELM_BASE_PATH","") + "/?login=" + result, headers=headers)
 
     key = request.query.get("state", "")
     flow = flows.get(key)

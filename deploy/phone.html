@@ -226,10 +226,16 @@ section button:nth-child(7){--tone:#ffa088}
 <button id="deny">Cancel</button></dialog>
 <script>
 const out=document.querySelector('output'),q=document.querySelector('#q')
-let key=sessionStorage.getItem('session'),ticket=location.hash.slice(1)
-if(ticket)history.replaceState(null,'','/')
+const roomPath=location.pathname.replace(/\/$/,'')
+const roomStore={
+ getItem:k=>sessionStorage.getItem(roomPath+k),
+ setItem:(k,v)=>sessionStorage.setItem(roomPath+k,v),
+ removeItem:k=>sessionStorage.removeItem(roomPath+k)
+}
+let key=roomStore.getItem('session'),ticket=location.hash.slice(1)
+if(ticket)history.replaceState(null,'',roomPath+'/')
 async function post(path,bearer,data){
- return fetch(path,{method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:JSON.stringify(data)})
+ return fetch(roomPath+path,{method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:JSON.stringify(data)})
 }
 const controls=document.querySelector('#controls'),main=document.querySelector('main')
 const shelf=document.querySelector('#shelf'),results=document.querySelector('#results'),go=document.querySelector('#go'),feedback=document.querySelector('#feedback')
@@ -242,12 +248,12 @@ function view(remote){
  else main.before(volume)
  document.querySelector('#apps').setAttribute('aria-pressed',String(!remote))
  document.querySelector('#remote').setAttribute('aria-pressed',String(remote))
- sessionStorage.setItem('view',remote?'remote':'apps')
+ roomStore.setItem('view',remote?'remote':'apps')
  window.scrollTo(0,0)
 }
 document.querySelector('#apps').onclick=()=>view(false)
 document.querySelector('#remote').onclick=()=>view(true)
-view(!ticket&&sessionStorage.getItem('view')==='remote')
+view(!ticket&&roomStore.getItem('view')==='remote')
 const identity=document.querySelector('#identity')
 const tools=document.querySelector('#gameTools'),deviceList=document.querySelector('#deviceList')
 const game=document.querySelector('#gamepad'),seat=document.querySelector('#seat')
@@ -304,7 +310,7 @@ function padMenu(){
  out.textContent='Game still running. Invite another player or connect a controller.'
 }
 function openPad(){
- if(!history.state?.gamepad)history.pushState({gamepad:true},'','/')
+ if(!history.state?.gamepad)history.pushState({gamepad:true},'',roomPath+'/')
  if(!game.open)game.showModal()
 }
 function leave(){
@@ -334,7 +340,7 @@ function startPad(show=true){
  clearTimeout(retryPad)
  padWanted=true
  if(padSocket){if(show)openPad();return}
- const socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/gamepad')
+ const socket=new WebSocket(location.origin.replace(/^http/,'ws')+roomPath+'/gamepad')
  padSocket=socket
  seat.textContent='Connecting…'
  if(show)openPad()
@@ -414,7 +420,7 @@ function approval(data,app){
  if(!savingApps)applyApps(data.hidden||[])
  who.textContent=member||'Guest'
  accountButton.textContent=member?'Sign out':'Sign in'
- if(sessionStorage.getItem('mode')==='kids')return
+ if(roomStore.getItem('mode')==='kids')return
  if(!data.id&&!app){
   if(!data.waiting&&unlock.open)unlock.close()
   return
@@ -448,11 +454,11 @@ el('login').onclick=async()=>{
  }catch{}
  el('loginNote').textContent='Sign-in unavailable. Check your TV pairing or continue as guest.'
 }
-el('asGuest').onclick=()=>{sessionStorage.setItem('mode','guest');welcome.close();view(false)}
+el('asGuest').onclick=()=>{roomStore.setItem('mode','guest');welcome.close();view(false)}
 accountButton.onclick=async()=>{
  if(!member){choose();return}
  const r=await post('/control',key,{action:'SignOut'})
- if(r.ok){sessionStorage.removeItem('mode');location.replace('/')}
+ if(r.ok){roomStore.removeItem('mode');location.replace(roomPath+'/')}
  else out.textContent='Sign-out failed. Check your connection.'
 }
 const note=el('kidNote')
@@ -465,7 +471,7 @@ function switchTab(play){
 el('showsTab').onclick=()=>switchTab(false)
 el('gamesTab').onclick=()=>switchTab(true)
 el('romm').onclick=()=>{
- kidsPanel.close();sessionStorage.removeItem('mode')
+ kidsPanel.close();roomStore.removeItem('mode')
  send('Games')
 }
 async function browseTV(){
@@ -509,7 +515,7 @@ async function loadTitles(){
 }
 function kids(showTV=true){
  welcome.close()
- sessionStorage.setItem('mode','kids')
+ roomStore.setItem('mode','kids')
  switchTab(false);kidsPanel.showModal();loadTitles();if(showTV)browseTV()
 }
 el('kidsStart').onclick=el('asKids').onclick=kids
@@ -517,18 +523,18 @@ for(const [id,action] of Object.entries({kidsPlay:'PlayPause',kidsDown:'VolumeDo
  el(id).onclick=()=>send(action)
 }
 el('kidsExit').onclick=()=>{
- kidsPanel.close();sessionStorage.removeItem('mode');view(false)
+ kidsPanel.close();roomStore.removeItem('mode');view(false)
  if(!member)choose()
 }
 async function enterRoom(){
  if(!key||guest)return
  const result=new URLSearchParams(location.search).get('login')
- if(result)history.replaceState(null,'','/')
+ if(result)history.replaceState(null,'',roomPath+'/')
  await approvalStatus()
- if(sessionStorage.getItem('mode')==='kids'){kids(false);return}
- if(member){sessionStorage.removeItem('mode');return}
+ if(roomStore.getItem('mode')==='kids'){kids(false);return}
+ if(member){roomStore.removeItem('mode');return}
  if(result)el('loginNote').textContent=result==='denied'?'This account has no household profile.':'Sign-in did not finish. Please try again.'
- if(result||sessionStorage.getItem('mode')!=='guest')choose()
+ if(result||roomStore.getItem('mode')!=='guest')choose()
 }
 allow.onclick=()=>{if(requestId){dismissed=requestId;unlock.close();send('Approve',requestId)}}
 document.querySelector('#deny').onclick=()=>{if(requestId){dismissed=requestId;send('Deny',requestId)}unlock.close()}
@@ -546,14 +552,14 @@ function account(app){
  el("shuffleMusic").hidden=!["Music","Jellyfin"].includes(app)
  tools.hidden=app!=="Games"
  deviceList.hidden=true
- sessionStorage.setItem('activeSite',app)
+ roomStore.setItem('activeSite',app)
  document.querySelector('#seek').hidden=['Photos','Games'].includes(app)
  identity.hidden=!protectedApps.includes(app)
  document.querySelector('#switch').textContent='Guest session · '+(app==='Photos'?'Immich':app)
 }
-account(sessionStorage.getItem('activeSite')||'')
+account(roomStore.getItem('activeSite')||'')
 document.querySelector('#switch').onclick=()=>{
- const app=sessionStorage.getItem('activeSite')
+ const app=roomStore.getItem('activeSite')
  if(protectedApps.includes(app)&&confirm('Lock your saved profile and open a temporary guest session?'))send('Switch'+app)
 }
 const launches=['AmazonMusic','SwitchAmazonMusic','Prime','SwitchPrime','Music','SwitchMusic','Nebula','SwitchNebula','SwitchJellyfin','Lingopie','SwitchLingopie','SwitchGames','Games','Watch','SwitchWatch','SwitchPhotos','Netflix','Viki','Jellyfin','Photos','Search','NetflixSearch','JellyfinSearch']
@@ -654,7 +660,7 @@ function showAlbums(){
 }
 el('albumFilter').oninput=showAlbums
 async function deliver(action,text){
- if(sessionStorage.getItem('activeSite')==='Music'&&main.hidden){
+ if(roomStore.getItem('activeSite')==='Music'&&main.hidden){
   action=({Previous:'TrackPrev',Next:'TrackNext',PlayPause:'TrackPause'})[action]||action
  }
  const service={Search:'Viki',NetflixSearch:'Netflix',JellyfinSearch:'Jellyfin'}[action]
@@ -893,7 +899,7 @@ async function pair(){
  if(ticket.startsWith("play-"))return joinPlayer()
  if(ticket){
  const r=await post('/pair',ticket,{})
- if(r.ok){sessionStorage.removeItem('mode');key=(await r.json()).key;sessionStorage.setItem('session',key);view(false)}
+ if(r.ok){roomStore.removeItem('mode');key=(await r.json()).key;roomStore.setItem('session',key);view(false)}
  else{out.textContent='Code expired. Scan again.';return}
  }
  out.textContent=key?'Paired for this session':'Scan the QR code on your TV to pair.'
@@ -903,7 +909,7 @@ async function heartbeat(){
  try{
   const r=await post('/control',key,{action:'Heartbeat'})
   if(r.status===403){
-   sessionStorage.removeItem('session');key=null
+   roomStore.removeItem('session');key=null
    out.textContent='Session ended. Scan the QR code on the TV.'
   }
  }catch{}

@@ -226,3 +226,22 @@ Prime Video contributes recently played detail links when the browser exposes
 them. Prime may require a separate Play selection.
 
 Set `sofahelm_hdmi_scale: 2` for a 4K HDMI display with a 1920 × 1080 logical desktop. The default is 1. The launcher applies the scale when HDMI is connected and demo mirroring is off.
+
+### Additional rooms
+
+Run one controller process per endpoint. A second endpoint connected to the
+same controller disconnects the first. For a room mounted at `/living/`:
+
+* Set `SOFAHELM_BASE_PATH=/living`, a dedicated `SOFAHELM_PORT`, a unique
+  `SOFAHELM_KEY_FILE`, and a distinct systemd `RuntimeDirectory` for pairing.
+  Install that room's key as `/etc/sofahelm.key` on its TV only.
+* Proxy the entire prefix, including WebSockets, to that listener. Strip the
+  prefix on forwarding. Apply the same private access restrictions as the
+  original route and limit the listener to the reverse proxy.
+* Register the additional `/living/oidc/callback` URL on the household client.
+  Set the endpoint Hub URL to the HTTPS origin followed by `/living` without
+  a trailing slash. On the same origin, sign-in and account preferences are
+  shared. Each room has its own phone pairing and selected app.
+* For cameras, run a separate adapter and use the same room-specific
+  `SOFAHELM_CAMERA_SOCKET` in that adapter and controller. Use separate
+  runtime directories to keep camera selection private to each room.

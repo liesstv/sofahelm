@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from aiohttp import web, WSMsgType
 
-secret = Path("/etc/sofahelm.key").read_text().strip()
+secret = Path(os.environ.get("SOFAHELM_KEY_FILE", "/etc/sofahelm.key")).read_text().strip()
 assert len(secret) >= 40
 socket = None
 ticket = None
@@ -314,7 +314,7 @@ async def open_saved(selected, request):
 async def camera_call(path, text=None):
     import aiohttp
     try:
-        connector=aiohttp.UnixConnector(path="/run/sofahelm-camera/view.sock")
+        connector=aiohttp.UnixConnector(path=os.environ.get("SOFAHELM_CAMERA_SOCKET", "/run/sofahelm-camera/view.sock"))
         async with aiohttp.ClientSession(connector=connector,timeout=aiohttp.ClientTimeout(total=3)) as client:
             async with client.request("GET" if text is None else "POST","http://localhost/"+path,data=text) as r:
                 headers={"Cache-Control":"no-store"}
@@ -584,4 +584,4 @@ async def agent_request(action, text="", member=None):
 app = web.Application(client_max_size=2048)
 app.add_routes(routes)
 if __name__ == "__main__":
-    web.run_app(app, host="0.0.0.0", port=8080, access_log=None)
+    web.run_app(app, host="0.0.0.0", port=int(os.environ.get("SOFAHELM_PORT","8080")), access_log=None)
