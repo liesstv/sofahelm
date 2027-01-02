@@ -224,3 +224,5 @@ when the selection ages. The picker chooses among services with eligible
 titles before selecting an individual title. Hidden services stay excluded.
 Prime Video contributes recently played detail links when the browser exposes
 them. Prime may require a separate Play selection.
+
+Set `sofahelm_hdmi_scale: 2` for a 4K HDMI display with a 1920 × 1080 logical desktop. The default is 1. The launcher applies the scale when HDMI is connected and demo mirroring is off.

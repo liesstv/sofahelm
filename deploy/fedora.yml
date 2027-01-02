@@ -219,6 +219,7 @@
           ConditionUser=sofahelm
           [Service]
           Environment=SOFAHELM_MIRROR={{ (sofahelm_mirror | default(false) | bool) | ternary("1", "0") }}
+          Environment=SOFAHELM_HDMI_SCALE={{ sofahelm_hdmi_scale | default(1) | int }}
           ExecStartPre=-/usr/bin/flatpak permission-set gnome shortcuts-inhibitor chromium-browser.desktop DENIED
           ExecStart=/usr/local/lib/sofahelm/endpoint.py
           Restart=on-failure
